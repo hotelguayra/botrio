@@ -124,6 +124,22 @@ def leer_alturas_ina():
     return sal
 
 
+def alturas_guardadas():
+    """Último recurso si no responden ni Prefectura ni el INA: las lecturas del historial, si tienen menos de 48 h."""
+    con = sqlite3.connect(DATOS / "historial.sqlite")
+    try:
+        desde = dia(ahora().date() - timedelta(days=35))
+        sal = {k: {"alerta": a, "evacuacion": e, "obs": con.execute(
+            "select t, v from alturas where lugar=? and t>=? order by t", (k, desde)).fetchall()}
+            for k, (a, e) in NIVELES_PNA.items()}
+    finally:
+        con.close()
+    for k in SERIES_INA:
+        if not sal[k]["obs"] or ahora() - datetime.fromisoformat(sal[k]["obs"][-1][0]) > timedelta(hours=48):
+            raise ValueError(f"historial: sin alturas recientes de {k}")
+    return sal
+
+
 def leer_municipio():
     """Alturas horarias de los últimos 3 días en Puerto Local (ciudad) y Puerto Boca, de la Municipalidad."""
     pag = bajar(URL_MUNI)
@@ -303,12 +319,15 @@ def recolectar():
             print(f"[{k}] {type(e).__name__}: {e}", file=sys.stderr)
             datos[k], est, t = None, "sin datos", None
             if k == "prefectura":
-                try:
-                    datos[k], est, t = leer_alturas_ina(), "reemplazo: INA", ahora()
+                for f2, est2 in ((leer_alturas_ina, "reemplazo: INA"), (alturas_guardadas, "últimas alturas guardadas")):
+                    try:
+                        datos[k], est, t = f2(), est2, ahora()
+                        break
+                    except Exception as e2:
+                        print(f"[{est2}] {type(e2).__name__}: {e2}", file=sys.stderr)
+                if datos[k]:
                     estado[k] = {"nombre": nombre, "estado": est, "hora": t.strftime("%d/%m %H:%M"), "url": url}
                     continue
-                except Exception as e2:
-                    print(f"[alturas INA] {type(e2).__name__}: {e2}", file=sys.stderr)
             if arch.exists():
                 c = json.loads(arch.read_text(encoding="utf8"))
                 t = datetime.fromisoformat(c["t"])
