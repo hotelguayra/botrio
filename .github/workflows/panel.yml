@@ -1,0 +1,51 @@
+name: Panel de crecidas
+on:
+  schedule:
+    - cron: "17 1,4,7,10,13,16,19,22 * * *"   # cada 3 horas (UTC)
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: panel
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.pub.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Instalar lector de PDF
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+      - name: Recuperar historial
+        run: |
+          if git ls-remote --exit-code origin refs/heads/datos >/dev/null; then
+            git fetch --depth 1 origin datos
+            mkdir -p datos && git archive FETCH_HEAD | tar -x -C datos
+          fi
+      - name: Actualizar panel y avisar
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python bot.py
+          mkdir sitio && cp panel.html sitio/index.html
+      - name: Guardar historial
+        run: |
+          url=$(git remote get-url origin)
+          auth=$(git config --get http.https://github.com/.extraheader)
+          cd datos && rm -rf .git && git init -q -b datos
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com add -A
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm "Historial"
+          git -c http.https://github.com/.extraheader="$auth" push -qf "$url" datos
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: sitio
+      - id: pub
+        uses: actions/deploy-pages@v4

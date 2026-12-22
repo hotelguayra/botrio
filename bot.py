@@ -1,0 +1,690 @@
+"""Bot de vigilancia de crecidas: Gualeguaychú y Boca del Gualeguaychú.
+Uso:  python bot.py                actualiza datos, predicción, panel.html y avisos
+      python bot.py --sin-avisos   igual, sin mandar Telegram
+Solo usa la biblioteca estándar de Python."""
+import html, json, math, os, re, shutil, sqlite3, subprocess, sys, tempfile, time
+import urllib.parse, urllib.request
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone, date
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent
+DATOS = BASE / "datos"
+CACHE = DATOS / "cache"
+TZ = timezone(timedelta(hours=-3))
+CFG = json.loads((BASE / "config.json").read_text(encoding="utf8"))
+NIVELES = ["verde", "amarillo", "naranja", "rojo"]
+EMOJI = {"verde": "🟢", "amarillo": "🟡", "naranja": "🟠", "rojo": "🔴", "sin datos": "⚪"}
+PUERTOS = {"CONCORDIA": ("concordia", 700), "CONCEPCION DEL URUGUAY": ("concepcion", 720),
+           "GUALEGUAYCHU": ("ciudad", 740), "BOCA GUALEGUAYCHU": ("boca", 750)}
+MODELOS = {"gfs_seamless": "GFS", "ecmwf_ifs025": "ECMWF", "icon_seamless": "ICON"}
+# Mismos puntos con los que se entrenó el modelo
+PUNTOS_LLUVIA = [(-32.05, -58.5), (-32.4, -58.75), (-32.75, -58.8), (-33.0, -58.6)]
+PUNTOS_VIENTO = [(-33.07, -58.42), (-34.7, -57.9)]          # Boca, Río de la Plata
+ESTACIONES = [  # nombre en la red de Hidráulica, nombre a mostrar, lat, lon
+ ("Arroyo Barú", "Arroyo Barú", -31.867, -58.444), ("Pueblo Cazes - Destacamento", "Pueblo Cazes", -32.005, -58.491),
+ ("Santa Anita - Comisaría", "Santa Anita", -32.183, -58.783), ("Villa Mantero - Comisaría", "Villa Mantero", -32.267, -58.750),
+ ("Villa Elisa - Comisaría", "Villa Elisa", -32.163, -58.402), ("1° de Mayo - Comisaría", "Primero de Mayo", -32.261, -58.421),
+ ("Pronunciamiento - Comisaría", "Pronunciamiento", -32.350, -58.433), ("Estación Herrera - Comisaría", "Herrera", -32.467, -58.633),
+ ("Basavilbaso - Comisaría", "Basavilbaso", -32.367, -58.867), ("Escriña - Destacamento", "Escriña", -32.583, -58.900),
+ ("Aldea San Antonio (Scheffer)", "Aldea San Antonio", -32.633, -58.700), ("Pastor Britos", "Pastor Britos", -32.756, -58.894),
+ ("Faustino M. Parera - Destacamento", "Parera", -32.800, -58.883), ("Gral. Almada - Comisaría", "General Almada", -32.837, -58.805),
+ ("Rincón del Gato - Comisaría", "Rincón del Gato", -32.867, -58.567), ("Irazusta - Subcomisaría", "Irazusta", -32.933, -58.950),
+ ("Pehuajó Sur - Subcomisaría", "Pehuajó Sur", -33.067, -58.867), ("Gchú - Ciudad - Municipalidad", "Gualeguaychú", -33.008, -58.511)]
+URL_PNA = "https://contenidosweb.prefecturanaval.gob.ar/alturas/"
+URL_MUNI = "https://gualeguaychu.gov.ar/alturadelrio"
+URL_DGH = "https://www.hidraulica.gob.ar/redPluviometrica.php"
+URL_SG = "https://www.saltogrande.org/datos_horarios.php"
+URL_INA = "https://alerta.ina.gob.ar/a5/diario/pdf/reporte_diario_{}.pdf"
+
+
+# ---------------------------------------------------------------- utilidades
+def ahora():
+    return datetime.now(TZ).replace(tzinfo=None)
+
+
+def bajar(url, post=None, binario=False, intentos=3):
+    cuerpo = urllib.parse.urlencode(post).encode() if post else None
+    for n in range(intentos):
+        try:
+            r = urllib.request.Request(url, data=cuerpo, headers={"User-Agent": "Mozilla/5.0 (panel-rio)"})
+            with urllib.request.urlopen(r, timeout=60) as f:
+                b = f.read()
+            return b if binario else b.decode("utf8", "replace")
+        except Exception:
+            if n == intentos - 1:
+                raise
+            time.sleep(4 * (n + 1))
+
+
+def texto(s):
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]*>", " ", s))).strip()
+
+
+def numero(s):
+    return float(s.replace(".", "").replace(",", "."))
+
+
+def coma(s):
+    return re.sub(r"(\d)\.(\d)", r"\1,\2", s)
+
+
+def dia(d):
+    return d.isoformat()
+
+
+# ---------------------------------------------------------------- fuentes
+def leer_prefectura():
+    """Alturas actuales (portada) + historial reciente de cada puerto."""
+    pag = bajar(URL_PNA)
+    meses = dict(ENE=1, JAN=1, FEB=2, MAR=3, ABR=4, APR=4, MAY=5, JUN=6, JUL=7, AGO=8, AUG=8,
+                 SEP=9, SET=9, OCT=10, NOV=11, DIC=12, DEC=12)
+    sal = {}
+    for fila in re.findall(r"<tr[^>]*>(.*?)</tr>", pag, re.S):
+        m = re.search(r'data-label="Puerto:">(.*?)</th>', fila, re.S)
+        if not m or texto(m.group(1)) not in PUERTOS:
+            continue
+        clave, num = PUERTOS[texto(m.group(1))]
+        c = {texto(k).rstrip(":"): texto(v) for k, v in re.findall(r'<td data-label="([^"]+)"[^>]*>(.*?)</td>', fila, re.S)}
+        f = re.match(r"(\d\d)/(\w{3})/(\d\d) - (\d\d)(\d\d)", c["Fecha Hora"])
+        t = datetime(2000 + int(f[3]), meses[f[2].upper()], int(f[1]), int(f[4]), int(f[5]))
+        h = texto(bajar(f"{URL_PNA}?page=historico&tiempo=7&id={num}"))
+        obs = {a + "T" + b: float(v) for a, b, v in re.findall(r"(\d{4}-\d\d-\d\d) (\d\d:\d\d) (-?[\d.]+) Mts", h)}
+        obs[t.strftime("%Y-%m-%dT%H:%M")] = float(c["Ultimo Registro"])
+        sal[clave] = {"alerta": float(c["Alerta"]), "evacuacion": float(c["Evacuación"]),
+                      "obs": sorted(obs.items())}
+    if set(sal) != {v[0] for v in PUERTOS.values()}:
+        raise ValueError("Prefectura: faltan puertos en la tabla")
+    return sal
+
+
+def leer_municipio():
+    """Alturas horarias de los últimos 3 días en Puerto Local (ciudad) y Puerto Boca, de la Municipalidad."""
+    pag = bajar(URL_MUNI)
+    sal = {}
+    for clave, n in (("ciudad", "Local"), ("boca", "Boca")):
+        g = lambda v: json.loads(re.search(rf"var {v}{n}\s*=\s*(\[.*?\]);", pag, re.S).group(1))
+        ts, vs = g("timestampsPuerto"), g("dataPuerto")
+        if not ts or len(ts) != len(vs):
+            raise ValueError(f"Municipalidad: serie de {clave} incompleta")
+        sal[clave] = [(datetime.fromtimestamp(t, TZ).strftime("%Y-%m-%dT%H:%M"), float(v))
+                      for t, v in zip(ts, vs) if v is not None and -1 < float(v) < 15]
+    return sal
+
+
+def leer_lluvia_obs():
+    """Lluvia diaria medida (9 a 9 h). None = S/D, distinto de 0."""
+    pag = bajar(URL_DGH)
+    fechas = re.findall(r'<option value="(\d{4}-\d\d-\d\d)"', pag)[:7]
+    if not fechas:
+        raise ValueError("Hidráulica: no se encontraron fechas")
+    sal = {}
+    for f in fechas:
+        p = bajar(URL_DGH, {"selectedFecha": f})
+        if not re.search(r'value="%s"\s+selected' % f, p):
+            raise ValueError(f"Hidráulica: no devolvió el día {f}")
+        d = {}
+        for fila in re.findall(r"<tr[^>]*>(.*?)</tr>", p, re.S):
+            c = [texto(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", fila, re.S)]
+            if len(c) >= 2:
+                m = re.match(r"([\d.,]+) ?mm", c[1])
+                d[c[0]] = float(m[1].replace(",", ".")) if m else None
+        sal[f] = {e[0]: d.get(e[0]) for e in ESTACIONES}
+    if all(v is None for d in sal.values() for v in d.values()):
+        raise ValueError("Hidráulica: ninguna estación con datos")
+    return sal
+
+
+def open_meteo(puntos, variables, pasados):
+    q = dict(latitude=",".join(str(p[0]) for p in puntos), longitude=",".join(str(p[1]) for p in puntos),
+             hourly=",".join(variables), models=",".join(MODELOS), forecast_days=10, past_days=pasados,
+             timezone="America/Argentina/Buenos_Aires")
+    r = json.loads(bajar("https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode(q, safe=",/")))
+    return [x["hourly"] for x in (r if isinstance(r, list) else [r])]
+
+
+def por_dia(h, var, modelo, f):
+    """Agrupa una serie horaria por día; None si el día está incompleto."""
+    g = defaultdict(list)
+    for t, v in zip(h["time"], h[f"{var}_{modelo}"]):
+        g[t[:10]].append(v)
+    return {d: f(v) if len(v) == 24 and None not in v else None for d, v in g.items()}
+
+
+def leer_pronostico():
+    suma = lambda v: round(sum(max(0, x) for x in v), 1)
+    ll = open_meteo(PUNTOS_LLUVIA, ["precipitation"], 10)
+    vi = open_meteo(PUNTOS_VIENTO, ["wind_speed_10m", "wind_direction_10m", "wind_gusts_10m", "pressure_msl"], 3)
+    es = open_meteo([e[2:] for e in ESTACIONES], ["precipitation"], 0)
+    sal = {"cuenca": {}, "viento": {}, "estaciones": {}}
+    for m in MODELOS:
+        ds = [por_dia(h, "precipitation", m, suma) for h in ll]
+        sal["cuenca"][m] = {d: None if any(x.get(d) is None for x in ds) else round(sum(x[d] for x in ds) / len(ds), 1)
+                            for d in ds[0]}
+        sal["viento"][m] = [{k: h[f"{v}_{m}"] for k, v in (("vel", "wind_speed_10m"), ("dir", "wind_direction_10m"),
+                                                          ("raf", "wind_gusts_10m"), ("pres", "pressure_msl"))} for h in vi]
+        for e, h in zip(ESTACIONES, es):
+            sal["estaciones"].setdefault(e[1], {})[m] = h[f"precipitation_{m}"]
+    sal["horas_viento"] = vi[0]["time"]
+    sal["horas_est"] = es[0]["time"]
+    return sal
+
+
+def leer_glofas():
+    v = ["river_discharge", "river_discharge_median", "river_discharge_p25", "river_discharge_p75"]
+    d = json.loads(bajar("https://flood-api.open-meteo.com/v1/flood?latitude=-33.01&longitude=-58.52&daily="
+                         + ",".join(v) + "&past_days=10&forecast_days=12"))["daily"]
+    sal = {n: dict(zip(d["time"], d[k])) for n, k in zip(("control", "mediana", "p25", "p75"), v)}
+    if sum(x is not None for x in sal["mediana"].values()) < 15:
+        raise ValueError("GloFAS incompleto")
+    return sal
+
+
+def leer_salto_grande():
+    t = texto(bajar(URL_SG))
+    f = re.search(r"Fecha: (\d\d/\d\d/\d{4}) Hora: (\d\d:\d\d)", t)
+    g = lambda p: numero(re.search(p, t)[1])
+    r = {"fecha": f"{f[1]} {f[2]}", "turbinado": g(r"Caudal Turbinado ([\d.,]+)"),
+         "vertido": g(r"Caudal Vertido ([\d.,]+)"), "cota": g(r"Cota del Embalse \(Promedio\) ([\d.,]+)")}
+    r["total"] = r["turbinado"] + r["vertido"]
+    return r
+
+
+def leer_ina():
+    """Párrafo del reporte diario del INA sobre el tramo inferior del Uruguay."""
+    for n in range(5):
+        d = dia(ahora().date() - timedelta(days=n))
+        try:
+            b = bajar(URL_INA.format(d), binario=True, intentos=1)
+        except Exception:
+            continue
+        if not b.startswith(b"%PDF"):
+            continue
+        exe = shutil.which("pdftotext") or r"C:\Program Files\Git\mingw64\bin\pdftotext.exe"
+        par = ""
+        if os.path.exists(exe):
+            with tempfile.TemporaryDirectory() as td:
+                p = Path(td) / "r.pdf"
+                p.write_bytes(b)
+                t = subprocess.run([exe, "-layout", "-enc", "UTF-8", str(p), "-"], capture_output=True,
+                                   timeout=60).stdout.decode("utf8", "replace").replace("\r", "")
+            m = re.search(r"- (Sobre el tramo inferior.*?Gualeguaych.*?)(?:\n\s*\n|\n- )", t, re.S)
+            par = re.sub(r"\s+", " ", m[1]).strip() if m else ""
+        return {"fecha": d, "url": URL_INA.format(d), "texto": par}
+    raise ValueError("INA: sin reporte en los últimos 5 días")
+
+
+GEO_URUGUAY = json.loads((BASE / "modelo" / "cuenca_uruguay.json").read_text(encoding="utf8"))
+
+
+def leer_lluvia_uruguay():
+    """Lluvia media por subcuenca del río Uruguay (INA): medida (estaciones interpoladas) y prevista (GFS).
+    Cada valor es la lluvia de 24 h hasta las 9 del día que lleva."""
+    ids = [s for a in GEO_URUGUAY["areas"] for s in (a["obs"], a["pron"]) if s]
+    hoy = ahora().date()
+    q = dict(series_id=",".join(map(str, ids)), timestart=dia(hoy - timedelta(days=15)),
+             timeend=dia(hoy + timedelta(days=9)), format="json")
+    filas = json.loads(bajar("https://alerta.ina.gob.ar/a5/obs/areal/observaciones?" + urllib.parse.urlencode(q, safe=",")))
+    por_serie = defaultdict(dict)
+    for f in filas:
+        if f.get("valor") is not None:
+            por_serie[f["series_id"]][f["timeend"][:10]] = round(max(0, f["valor"]), 1)
+    sal = {str(a["id"]): {"obs": por_serie.get(a["obs"], {}), "pron": por_serie.get(a["pron"], {})}
+           for a in GEO_URUGUAY["areas"]}
+    if sum(bool(v["obs"]) for v in sal.values()) < len(sal) / 2:
+        raise ValueError("INA: faltan series de lluvia")
+    return sal
+
+
+def leer_viento_region():
+    """Viento diario en una grilla sobre la cuenca del Uruguay y el Río de la Plata (mejor modelo de Open-Meteo)."""
+    pts = [(la, lo) for la in (-34.6, -33.3, -32.0, -30.7, -29.4, -28.1, -26.8)
+           for lo in (-58.6, -57.1, -55.6, -54.1, -52.6, -51.1, -49.6)]
+    q = dict(latitude=",".join(str(p[0]) for p in pts), longitude=",".join(str(p[1]) for p in pts),
+             daily="wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant",
+             forecast_days=8, past_days=1, timezone="America/Argentina/Buenos_Aires")
+    r = json.loads(bajar("https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode(q, safe=",")))
+    r = r if isinstance(r, list) else [r]
+    return {"fechas": r[0]["daily"]["time"],
+            "puntos": [{"lat": p[0], "lon": p[1], "vel": x["daily"]["wind_speed_10m_max"],
+                        "raf": x["daily"]["wind_gusts_10m_max"], "dir": x["daily"]["wind_direction_10m_dominant"]}
+                       for p, x in zip(pts, r)]}
+
+
+FUENTES = {"municipio": ("Municipalidad de Gualeguaychú: altura del río (ciudad y Boca)", leer_municipio, 18, URL_MUNI),
+           "prefectura": ("Prefectura Naval: alturas, historial y niveles de alerta", leer_prefectura, 18, URL_PNA),
+           "lluvia": ("Hidráulica de Entre Ríos: lluvia medida", leer_lluvia_obs, 48, URL_DGH),
+           "pronostico": ("Open-Meteo: GFS, ECMWF e ICON", leer_pronostico, 18, "https://open-meteo.com/"),
+           "glofas": ("GloFAS: caudal previsto", leer_glofas, 36, "https://open-meteo.com/en/docs/flood-api"),
+           "salto": ("Salto Grande: datos horarios", leer_salto_grande, 24, URL_SG),
+           "ina": ("INA: reporte diario", leer_ina, 96, "https://alerta.ina.gob.ar/a5/reportes/reporte_diario"),
+           "lluvia_uruguay": ("INA: lluvia por subcuenca del río Uruguay", leer_lluvia_uruguay, 48,
+                              "https://alerta.ina.gob.ar/pub/mapa"),
+           "viento_region": ("Open-Meteo: viento en la región", leer_viento_region, 18, "https://open-meteo.com/")}
+
+
+def recolectar():
+    """Cada fuente falla por separado; si falla usa la última copia, siempre que no sea vieja."""
+    CACHE.mkdir(parents=True, exist_ok=True)
+    datos, estado = {}, {}
+    for k, (nombre, f, max_h, url) in FUENTES.items():
+        arch = CACHE / f"{k}.json"
+        try:
+            v = f()
+            arch.write_text(json.dumps({"t": ahora().isoformat(), "v": v}), encoding="utf8")
+            datos[k], est, t = v, "ok", ahora()
+        except Exception as e:
+            print(f"[{k}] {type(e).__name__}: {e}", file=sys.stderr)
+            datos[k], est, t = None, "sin datos", None
+            if arch.exists():
+                c = json.loads(arch.read_text(encoding="utf8"))
+                t = datetime.fromisoformat(c["t"])
+                if ahora() - t < timedelta(hours=max_h):
+                    datos[k], est = c["v"], "copia anterior"
+        estado[k] = {"nombre": nombre, "estado": est, "hora": t.strftime("%d/%m %H:%M") if t else "-", "url": url}
+    # Una página que responde pero dejó de actualizarse tampoco sirve
+    # Ciudad y Boca: manda la Municipalidad (lectura horaria); Prefectura aporta el historial más largo,
+    # los niveles de alerta y los puertos del río Uruguay.
+    p, m = datos["prefectura"], datos["municipio"]
+    if p and m:
+        for l in ("ciudad", "boca"):
+            o = dict(p[l]["obs"])
+            o.update(m[l])
+            p[l]["obs"] = sorted(o.items())
+    if p:
+        t = min(datetime.fromisoformat(p[l]["obs"][-1][0]) for l in ("ciudad", "boca"))
+        if ahora() - t > timedelta(hours=36):
+            estado["prefectura"]["estado"] = "lecturas viejas"
+            datos["prefectura"] = None
+    return datos, estado
+
+
+# ---------------------------------------------------------------- predicción
+def componente(vel, dire, rumbo):
+    s = [v * math.cos(math.radians(a - rumbo)) for v, a in zip(vel, dire)]
+    return sum(c * abs(c) / 100 for c in s) / len(s)
+
+
+def viento_diario(pron, m, punto, rumbo):
+    h, s = pron["horas_viento"], pron["viento"][m][punto]
+    g = defaultdict(list)
+    for t, v, a in zip(h, s["vel"], s["dir"]):
+        g[t[:10]].append((v, a))
+    return {d: componente(*zip(*x), rumbo) for d, x in g.items() if len(x) == 24 and all(None not in y for y in x)}
+
+
+def completar(serie_por_modelo, m, d):
+    """Valor del modelo; si no llega a ese día (ICON), promedio de los que sí llegan."""
+    v = serie_por_modelo[m].get(d)
+    if v is None:
+        o = [s[d] for s in serie_por_modelo.values() if s.get(d) is not None]
+        if not o:
+            raise ValueError(f"sin pronóstico para {d}")
+        v = sum(o) / len(o)
+    return v
+
+
+def chance(q, falta):
+    """Probabilidad de que el error histórico (cuantiles q) alcance lo que falta para el alerta."""
+    pr = [.05, .1, .25, .5, .75, .9, .95]
+    if falta <= q[0]:
+        return .97
+    for i in range(6):
+        if falta <= q[i + 1]:
+            return 1 - (pr[i] + (pr[i + 1] - pr[i]) * (falta - q[i]) / ((q[i + 1] - q[i]) or 1))
+    return .03 if falta < q[-1] + .3 else 0
+
+
+def predecir(datos, modelo):
+    pna, pron, glo = datos["prefectura"], datos["pronostico"], datos["glofas"]
+    ult = {k: {} for k in pna}
+    for k, v in pna.items():
+        for t, x in v["obs"]:
+            ult[k][t[:10]] = x                       # última lectura de cada día
+    # Huecos de hasta 6 días entre dos lecturas (p. ej. Prefectura sin publicar): interpolación lineal
+    interp = {}
+    for k, u in ult.items():
+        f = sorted(u)
+        for a, b in zip(f, f[1:]):
+            da, db = date.fromisoformat(a), date.fromisoformat(b)
+            if 1 < (db - da).days <= 6:
+                for j in range(1, (db - da).days):
+                    d = dia(da + timedelta(days=j))
+                    u[d] = round(u[a] + (u[b] - u[a]) * j / (db - da).days, 2)
+                    interp.setdefault(k, []).append(d)
+    base = min(date.fromisoformat(max(ult["ciudad"])), date.fromisoformat(max(ult["boca"])))
+    D = lambda n: dia(base + timedelta(days=n))
+
+    def niv(k, n):
+        for j in range(3):                           # tolera hasta 2 días sin lectura
+            v = ult[k].get(D(n - j))
+            if v is not None:
+                return v
+        raise ValueError(f"faltan lecturas de {k}")
+    viento = {n: {m: viento_diario(pron, m, p, r) for m in MODELOS}
+              for n, p, r in (("WP", 1, 135), ("SP", 1, 180), ("WB", 0, 135))}
+
+    def variables(h, m, esc):
+        # mismo orden que modelo/entrenar.py -> feats()
+        q = lambda n: glo[esc if n > 0 else "control"].get(D(n)) or glo["control"][D(n)]
+        lq = lambda n: math.log1p(q(n))
+        r = lambda a, z: sum(completar(pron["cuenca"], m, D(n)) for n in range(a, z + 1))
+        w = lambda n, j: completar(viento[n], m, D(j))
+        c, b, k, u = (niv(x, 0) for x in ("ciudad", "boca", "concordia", "concepcion"))
+        return [c, b, c - niv("ciudad", -1), b - niv("boca", -1), b - niv("boca", -3),
+                k, k - niv("concordia", -1), k - niv("concordia", -3),
+                u, u - niv("concepcion", -1), u - niv("concepcion", -3),
+                lq(h), lq(h - 1), lq(h - 2), lq(0), q(h) / 500, q(h - 2) / 500, q(h) / 500 * max(0, b - 1.5),
+                r(h - 1, h) / 50, r(h - 4, h - 2) / 50, r(-6, 0) / 50,
+                w("WP", h), w("WP", h - 1), w("SP", h), w("WB", h), w("WP", 0), w("SP", 0)]
+
+    sal = {}
+    for lugar in ("ciudad", "boca"):
+        al, fil = pna[lugar]["alerta"], []
+        for h in range(1, 8):
+            M = modelo[f"{lugar}_{h}"]
+            res, extra = {}, False
+            for m in MODELOS:
+                for esc in ("control", "mediana", "p25", "p75"):
+                    x = variables(h, m, esc)
+                    extra |= any(x[j] > M["max"][j] * 1.02 + .01 for j in (11, 15, 18, 19))
+                    res[m, esc] = niv(lugar, 0) + M["ord"] + sum(
+                        (a - b) / s * c for a, b, s, c in zip(x, M["media"], M["desvio"], M["coef"]))
+            cen = sum(res[m, "mediana"] for m in MODELOS) / len(MODELOS)
+            err = lambda p: M["err"]["bajo" if p < al - 1 else "medio" if p < al - .4 else "alto"]["q"]
+            lo, hi = min(res.values()), max(res.values())
+            fil.append({"fecha": D(h), "central": round(cen, 2), "min": round(lo + err(lo)[1], 2),
+                        "max": round(hi + err(hi)[5], 2), "mae": M["mae"], "extrapola": extra,
+                        "chance": round(sum(chance(err(p), al - p) for p in res.values()) / len(res), 2)})
+        sal[lugar] = fil
+    return {"base": dia(base), "dias": sal, "interpolados": interp}
+
+
+# ---------------------------------------------------------------- análisis
+def variacion(obs, horas):
+    t1, v1 = datetime.fromisoformat(obs[-1][0]), obs[-1][1]
+    c = [(abs((t1 - datetime.fromisoformat(t)).total_seconds() / 3600 - horas), v) for t, v in obs[:-1]]
+    d, v = min(c, default=(99, 0))
+    return round(v1 - v, 2) if d <= 3 else None      # sin lectura cercana: no se inventa
+
+
+def sudestada(pron):
+    """Racha más larga de viento del E al S por encima del umbral, en el Río de la Plata y en la Boca
+    (mismo punto que el spot 70821 de Windguru). En la Boca el umbral es menor porque el viento sobre la costa
+    es más débil: 17 km/h ahí se da con la misma frecuencia que 30 km/h en el Río de la Plata (ERA5, 2000-2026)."""
+    t0 = ahora().isoformat()
+    lugares = {"plata": (1, CFG["sudestada_kmh"]), "boca": (0, CFG["sudestada_boca_kmh"])}
+    sal = {}
+    for lugar, (punto, umbral) in lugares.items():
+        sal[lugar] = {}
+        for m, nom in MODELOS.items():
+            s, mejor, act = pron["viento"][m][punto], [0, None, 0, None], None
+            for t, v, a, r, p in zip(pron["horas_viento"], s["vel"], s["dir"], s["raf"], s["pres"]):
+                if t < t0 or v is None or a is None:
+                    continue
+                if 90 <= a <= 180 and v >= umbral:
+                    act = act or [0, t, 0, p]
+                    act[0] += 1
+                    act[2] = max(act[2], r or 0)
+                    if act[0] > mejor[0]:
+                        mejor = list(act)
+                else:
+                    act = None
+            sal[lugar][nom] = {"horas": mejor[0], "inicio": mejor[1], "rafaga": mejor[2], "presion": mejor[3]}
+    est = lambda d: (lambda n: "probable" if n == 3 else "posible" if n else "sin señales")(
+        sum(x["horas"] >= CFG["sudestada_horas"] for x in d.values()))
+    e = {k: est(v) for k, v in sal.items()}
+    orden = ["sin señales", "posible", "probable"]
+    return {"modelos": sal["plata"], "boca": sal["boca"], "estado_lugar": e,
+            "umbrales": {"plata": CFG["sudestada_kmh"], "boca": CFG["sudestada_boca_kmh"]},
+            "estado": max(e.values(), key=orden.index)}
+
+
+def lluvia_estaciones(datos):
+    obs, pron = datos["lluvia"], datos["pronostico"]
+    t0, filas = ahora().strftime("%Y-%m-%dT%H:00"), []
+    fechas = sorted(obs, reverse=True) if obs else []
+    for red, nom, la, lo in ESTACIONES:
+        f = {"nombre": nom, "lat": la, "lon": lo}
+        for c, n in (("o24", 1), ("o48", 2), ("o7d", 7)):
+            v = [obs[d][red] for d in fechas[:n]]
+            ok = [x for x in v if x is not None]
+            f[c], f[c + "_sd"] = (sum(ok) if ok else None), n - len(ok)
+        for c, n in (("p24", 24), ("p72", 72), ("p7d", 168)):
+            r = []
+            for m in MODELOS if pron else ():
+                i = pron["horas_est"].index(t0)
+                v = pron["estaciones"][nom][m][i:i + n]
+                if len(v) == n and None not in v:
+                    r.append(sum(max(0, x) for x in v))
+            f[c] = [round(min(r)), round(max(r)), round(sum(r) / len(r))] if r else None
+        filas.append(f)
+    return {"fecha": fechas[0] if fechas else None, "filas": filas}
+
+
+def evaluar(datos, pred, lluvia, sud):
+    """Dos semáforos (cuenca propia y Uruguay/remanso) + alerta general, con sus motivos."""
+    U, hoy, fin = CFG["umbrales"], dia(ahora().date()), dia(ahora().date() + timedelta(days=8))
+    fmt = lambda d: f"{d[8:10]}/{d[5:7]}"
+    cue, uru, gen = ["sin datos", []], ["sin datos", []], ["sin datos", []]
+    escala = lambda v, am, na: "naranja" if v >= na else "amarillo" if v >= am else "verde"
+
+    def subir(s, n, motivo=None):
+        if s[0] == "sin datos" or NIVELES.index(n) > NIVELES.index(s[0]):
+            s[0] = n
+        if motivo:
+            s[1].append(motivo)
+    if datos["glofas"]:
+        d, q = max(((d, v) for d, v in datos["glofas"]["mediana"].items() if hoy <= d <= fin and v is not None),
+                   key=lambda x: x[1])
+        subir(cue, escala(q, U["caudal_amarillo"], U["caudal_naranja"]),
+              f"Caudal previsto: pico de {q:.0f} m³/s el {fmt(d)} (mediana de GloFAS)")
+    r = [f["p72"][2] for f in lluvia["filas"] if f["p72"]]
+    if r:
+        o = [f["o24"] for f in lluvia["filas"] if f["o24"] is not None]
+        tot = sum(r) / len(r) + (sum(o) / len(o) if o else 0)
+        subir(cue, escala(tot, U["lluvia_amarillo"], U["lluvia_naranja"]),
+              f"Lluvia media en la cuenca: {tot:.0f} mm, sumando la última medición y las próximas 72 h")
+    pna = datos["prefectura"]
+    if pna:
+        b, k = pna["boca"], pna["concordia"]
+        nb, nk, vk = b["obs"][-1][1], k["obs"][-1][1], variacion(k["obs"], 24)
+        subir(uru, escala(nb, b["alerta"] - .5, b["alerta"]), f"Boca en {nb:.2f} m (alerta {b['alerta']:.2f})")
+        subir(uru, "naranja" if nk >= k["alerta"] else "amarillo" if nk >= k["alerta"] - 1.5 and (vk or 0) > 0 else "verde",
+              f"Concordia en {nk:.2f} m" + (f", {vk:+.2f} m en 24 h" if vk is not None else ""))
+    if pred:
+        p = max(pred["dias"]["boca"], key=lambda x: x["central"])
+        al = pna["boca"]["alerta"]
+        subir(uru, escala(p["central"], al - .5, al), f"Boca prevista: hasta {p['central']:.2f} m el {fmt(p['fecha'])}")
+    if sud and sud["estado"] != "sin señales":
+        subir(uru, "amarillo", f"Sudestada {sud['estado']} en " + " y ".join(
+            n for k, n in (("plata", "el Río de la Plata"), ("boca", "la Boca")) if sud["estado_lugar"][k] != "sin señales"))
+    lugares = (("ciudad", "Gualeguaychú"), ("boca", "Boca"))
+    if pna:
+        for l, n in lugares:
+            v = pna[l]["obs"][-1][1]
+            if v >= pna[l]["alerta"]:
+                cual = "evacuación" if v >= pna[l]["evacuacion"] else "alerta"
+                subir(gen, "rojo", f"{n} está en {v:.2f} m: llegó al nivel de {cual}")
+    if pna and pred:
+        subir(gen, "verde")
+        for l, n in lugares:
+            al, dias = pna[l]["alerta"], pred["dias"][l]
+            p, x = max(dias, key=lambda x: x["central"]), max(dias, key=lambda x: x["max"])
+            if p["central"] >= al:
+                subir(gen, "naranja", f"{n}: la predicción supera el nivel de {'evacuación' if p['central'] >= pna[l]['evacuacion'] else 'alerta'}"
+                                        f" ({p['central']:.2f} m el {fmt(p['fecha'])})")
+            elif x["max"] >= al:
+                subir(gen, "amarillo", f"{n}: en el escenario alto superaría el alerta ({x['max']:.2f} m el {fmt(x['fecha'])})")
+        if cue[0] == uru[0] == "naranja":
+            subir(gen, "naranja", "Coinciden mucha agua de la cuenca y el Uruguay alto")
+        elif "naranja" in (cue[0], uru[0]):
+            subir(gen, "amarillo", "Cuenca propia en naranja" if cue[0] == "naranja" else "Río Uruguay en naranja")
+        elif cue[0] == uru[0] == "amarillo":
+            subir(gen, "amarillo", "Cuenca propia y río Uruguay en amarillo")
+        # Tapón en la desembocadura: el agua de la cuenca no puede bajar al Uruguay si el Uruguay
+        # está alto o si la sudestada lo frena. Con caudal GloFAS >= 400 m³/s (2000-2026), la ciudad
+        # pasó el alerta en los 3 días siguientes el 74% de las veces con Uruguay alto y sudestada,
+        # el 47% solo con Uruguay alto, el 29% solo con sudestada y el 10% sin ninguna.
+        agua = cue[0] in ("amarillo", "naranja")
+        ab = pna["boca"]["alerta"] - .5
+        tapon_uru = (pna["boca"]["obs"][-1][1] >= ab or max(x["central"] for x in pred["dias"]["boca"]) >= ab
+                     or pna["concepcion"]["obs"][-1][1] >= CFG["concepcion_alto"])
+        tapon_sud = bool(sud) and sud["estado"] != "sin señales"
+        if agua and tapon_uru and tapon_sud:
+            subir(gen, "naranja", f"Agua en la cuenca, Uruguay alto y sudestada {sud['estado']}: el agua no puede bajar "
+                                  "al Uruguay. Es la combinación de las mayores crecientes")
+        elif agua and tapon_uru and not cue[0] == uru[0] == "naranja":
+            subir(gen, "amarillo", "Agua en la cuenca con el Uruguay alto: le cuesta bajar al Uruguay")
+        elif agua and tapon_sud:
+            subir(gen, "amarillo", f"Agua en la cuenca y sudestada {sud['estado']}: frena la bajada al Uruguay")
+        if not gen[1]:
+            gen[1].append("Sin señales relevantes de crecida")
+    else:
+        gen[1].append("Faltan datos para evaluar el riesgo. No significa que no haya riesgo.")
+    mk = lambda s: {"nivel": s[0], "motivos": [coma(m) for m in s[1]]}
+    return {"general": mk(gen), "cuenca": mk(cue), "uruguay": mk(uru)}
+
+
+# ---------------------------------------------------------------- historial
+def guardar(con, datos, pred, alerta):
+    con.executescript("""
+      create table if not exists alturas(lugar, t, v, primary key(lugar,t));
+      create table if not exists lluvias(estacion, fecha, mm, primary key(estacion,fecha));
+      create table if not exists predicciones(emitida, base, lugar, fecha, central, minimo, maximo, chance,
+                                              primary key(emitida,lugar,fecha));
+      create table if not exists corridas(t primary key, alerta, cuenca, uruguay);
+      create table if not exists avisos(t, tipo, nivel);""")
+    if datos["prefectura"]:
+        con.executemany("insert or replace into alturas values(?,?,?)",
+                        [(l, t, v) for l, x in datos["prefectura"].items() for t, v in x["obs"]])
+    if datos["lluvia"]:
+        con.executemany("insert or replace into lluvias values(?,?,?)",
+                        [(e, f, v) for f, x in datos["lluvia"].items() for e, v in x.items()])
+    t = ahora().isoformat(timespec="minutes")
+    if pred:
+        con.executemany("insert or replace into predicciones values(?,?,?,?,?,?,?,?)",
+                        [(t, pred["base"], l, p["fecha"], p["central"], p["min"], p["max"], p["chance"])
+                         for l, x in pred["dias"].items() for p in x])
+    con.execute("insert or replace into corridas values(?,?,?,?)",
+                (t, *(alerta[k]["nivel"] for k in ("general", "cuenca", "uruguay"))))
+    con.commit()
+
+
+def aciertos(con):
+    """Compara predicciones pasadas con el máximo medido cada día ya terminado."""
+    r = {}
+    for l in ("ciudad", "boca"):
+        f = con.execute("""select abs(p.central-a.v), a.v between p.minimo and p.maximo from predicciones p
+            join (select substr(t,1,10) d, max(v) v from alturas where lugar=? group by d) a on a.d=p.fecha
+            where p.lugar=? and p.fecha<?""", (l, l, dia(ahora().date()))).fetchall()
+        r[l] = {"n": len(f), "error": round(sum(x[0] for x in f) / len(f), 2),
+                "dentro": round(100 * sum(x[1] for x in f) / len(f))} if f else None
+    return r
+
+
+# ---------------------------------------------------------------- avisos
+def mensaje(datos, pred, alerta, estado):
+    g = alerta["general"]
+    s = [f"{EMOJI[g['nivel']]} Río Gualeguaychú: {g['nivel'].upper()}"] + ["• " + m for m in g["motivos"]]
+    if datos["prefectura"]:
+        s.append("")
+        for l, n in (("ciudad", "Gualeguaychú"), ("boca", "Boca")):
+            x = datos["prefectura"][l]
+            v = variacion(x["obs"], 24)
+            s.append(f"{n}: {x['obs'][-1][1]:.2f} m" + (f" ({v:+.2f} en 24 h)" if v is not None else "") + f", alerta {x['alerta']:.2f}")
+            if pred:
+                p = max(pred["dias"][l], key=lambda x: x["central"])
+                s.append(f"  Máximo previsto: {p['central']:.2f} m el {p['fecha'][8:]}/{p['fecha'][5:7]}"
+                         f" (rango {p['min']:.2f} a {p['max']:.2f})")
+    malas = [e["nombre"] for e in estado.values() if e["estado"] != "ok"]
+    if malas:
+        s += ["", "⚠️ Sin actualizar: " + "; ".join(malas)]
+    s = [coma(x) for x in s]
+    return "\n".join(s + ["", "Estimación propia, no es un alerta oficial. Emergencias: Defensa Civil 103."])
+
+
+def telegram(con, datos, pred, alerta, estado):
+    """Avisa si cambia el nivel y una vez por día. Necesita telegram.json (ver LEEME)."""
+    arch = BASE / "telegram.json"
+    t = {"token": os.environ.get("TELEGRAM_TOKEN"), "chat_id": os.environ.get("TELEGRAM_CHAT_ID")}   # en la nube
+    if not all(t.values()):
+        if not arch.exists():
+            return "sin configurar"
+        t = json.loads(arch.read_text(encoding="utf-8-sig"))
+    niv, hoy = alerta["general"]["nivel"], dia(ahora().date())
+    u = con.execute("select nivel from avisos order by t desc limit 1").fetchone()
+    diario = con.execute("select 1 from avisos where tipo='diario' and t>=?", (hoy,)).fetchone()
+    cambio = not u or u[0] != niv
+    toca = not diario and ahora().hour >= CFG["hora_resumen"]
+    if not (cambio or toca):
+        return "sin novedades"
+    try:
+        bajar(f"https://api.telegram.org/bot{t['token']}/sendMessage",
+              {"chat_id": t["chat_id"], "text": mensaje(datos, pred, alerta, estado)})
+    except Exception as e:
+        return f"falló ({type(e).__name__})"         # no se registra: reintenta en la próxima corrida
+    con.execute("insert into avisos values(?,?,?)", (ahora().isoformat(), "diario" if toca else "cambio", niv))
+    con.commit()
+    return "enviado"
+
+
+# ---------------------------------------------------------------- principal
+def viento_horario(pron):
+    """Viento horario en la Boca y el Río de la Plata, desde ayer, para el gráfico del panel."""
+    if not pron:
+        return None
+    h = pron["horas_viento"]
+    i = next((k for k, t in enumerate(h) if t >= dia(ahora().date() - timedelta(days=1))), 0)
+    return {"horas": h[i:], "modelos": {nom: {lug: {k: pron["viento"][m][p][k][i:] for k in ("vel", "dir", "raf")}
+                                              for lug, p in (("boca", 0), ("plata", 1))} for m, nom in MODELOS.items()}}
+
+
+def main():
+    datos, estado = recolectar()
+    modelo = json.loads((BASE / "modelo" / "modelo.json").read_text())
+    pred = None
+    if datos["prefectura"] and datos["pronostico"] and datos["glofas"]:
+        try:
+            pred = predecir(datos, modelo)
+        except Exception as e:
+            print(f"[prediccion] {type(e).__name__}: {e}", file=sys.stderr)
+    sud = sudestada(datos["pronostico"]) if datos["pronostico"] else None
+    lluvia = lluvia_estaciones(datos)
+    alerta = evaluar(datos, pred, lluvia, sud)
+    con = sqlite3.connect(DATOS / "historial.sqlite")
+    guardar(con, datos, pred, alerta)
+    ac = aciertos(con)
+    aviso = "omitido" if "--sin-avisos" in sys.argv else telegram(con, datos, pred, alerta, estado)
+    con.close()
+    txt = mensaje(datos, pred, alerta, estado)
+    pna = datos["prefectura"]
+    if pna:
+        for x in pna.values():
+            desde = (ahora() - timedelta(days=10)).strftime("%Y-%m-%dT%H:%M")
+            x.update(v24=variacion(x["obs"], 24), v48=variacion(x["obs"], 48),
+                     obs=[o for o in x["obs"] if o[0] >= desde] or x["obs"][-1:])
+    pron = datos["pronostico"]
+    panel = {"generado": ahora().isoformat(timespec="minutes"), "alerta": alerta, "alturas": pna, "pred": pred,
+             "lluvia": lluvia, "cuenca": {MODELOS[m]: v for m, v in pron["cuenca"].items()} if pron else None,
+             "glofas": datos["glofas"], "sud": sud, "salto": datos["salto"], "ina": datos["ina"], "fuentes": estado,
+             "aciertos": ac, "umbrales": CFG["umbrales"],
+             "uruguay": {"geo": GEO_URUGUAY, "lluvia": datos["lluvia_uruguay"]},
+             "viento_region": datos["viento_region"], "viento_hora": viento_horario(pron),
+             "rios": json.loads((BASE / "modelo" / "rios.json").read_text())}
+    js = json.dumps(panel, ensure_ascii=False).replace("<", "\\u003c")
+    tmp = BASE / "panel.tmp"
+    tmp.write_text((BASE / "plantilla.html").read_text(encoding="utf8").replace("/*DATOS*/null", js), encoding="utf8")
+    os.replace(tmp, BASE / "panel.html")
+    print(txt)
+    print(f"\nTelegram: {aviso}. Panel: {BASE / 'panel.html'}")
+
+
+if __name__ == "__main__":
+    if sys.stdout is None:                           # tarea programada, sin ventana
+        DATOS.mkdir(exist_ok=True)
+        sys.stdout = sys.stderr = open(DATOS / "ultima_corrida.log", "w", encoding="utf8", buffering=1)
+    for s in (sys.stdout, sys.stderr):
+        if s:
+            s.reconfigure(encoding="utf8", errors="replace")
+    main()

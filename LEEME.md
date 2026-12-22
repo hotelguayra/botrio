@@ -1,0 +1,49 @@
+# Bot de crecidas: Gualeguaychú y Boca
+
+- **Ver el panel:** abrir `panel.html`. Se recarga solo cada 15 minutos.
+- **Actualizar ahora:** doble clic en `Actualizar y abrir panel.bat`.
+- **Automático:** la tarea de Windows "Bot Rio Gualeguaychu" corre a la 1, 7, 13 y 19 h, con la PC prendida y la sesión iniciada.
+  Si la PC estaba apagada, corre al volver. El resultado queda en `datos/ultima_corrida.log`.
+- **Quitar la tarea:** en PowerShell, `Unregister-ScheduledTask "Bot Rio Gualeguaychu"`.
+
+## Avisos por Telegram
+1. En Telegram, abrir @BotFather, mandar `/newbot` y seguir los pasos. Entrega un token.
+2. Buscar el bot nuevo y mandarle "hola".
+3. Abrir en el navegador `https://api.telegram.org/botTOKEN/getUpdates` y copiar el número de `"chat":{"id":...}`.
+4. Crear en esta carpeta `telegram.json`: `{"token": "EL_TOKEN", "chat_id": "EL_NUMERO"}`. No compartir ese archivo.
+
+Manda un resumen por día (después de las 8 h) y un aviso cada vez que cambia el nivel.
+
+## Niveles de vigilancia (criterio propio, no oficial)
+- **Rojo:** la ciudad o la Boca ya llegaron al nivel de alerta de Prefectura.
+- **Naranja:** la predicción central llega al alerta, coinciden cuenca y Uruguay en naranja, o hay agua en la cuenca
+  con el Uruguay alto **y** sudestada (el agua no puede bajar al Uruguay: es la combinación de las mayores crecientes).
+- **Amarillo:** el escenario alto llega al alerta, uno de los dos semáforos está en naranja, ambos en amarillo,
+  o hay agua en la cuenca con el Uruguay alto o con sudestada.
+
+"Uruguay alto": Boca a menos de 0,50 m del alerta (medida o prevista) o Concepción del Uruguay sobre `concepcion_alto` (4 m).
+
+Los umbrales de caudal y lluvia se cambian en `config.json`.
+
+## Predicción
+Regresión entrenada con datos desde 2000 (INA, Prefectura, ERA5 y GloFAS), un modelo por lugar y por día.
+Los coeficientes están en `modelo/modelo.json`. `modelo/entrenar.py` documenta cómo se hizo; para volver a correrlo
+se corre desde `modelo/datos_entrenamiento`, donde están los datos históricos. El historial de alturas, lluvias y predicciones se guarda en `datos/historial.sqlite`.
+
+## Qué muestra el panel
+- **Alturas de la ciudad y la Boca:** lectura horaria de la Municipalidad (gualeguaychu.gov.ar/alturadelrio, Puerto Local
+  y Puerto Boca, últimos 3 días). Prefectura aporta el historial más largo, los niveles de alerta y evacuación y los puertos
+  del río Uruguay (Concordia, Concepción). Si a algún puerto le faltan hasta 6 días de lecturas, se completan
+  interpolando, y el panel lo avisa.
+- **Lluvia en la cuenca del río Uruguay:** 59 subcuencas del INA, desde los ríos Pelotas y Canoas (Santa Catarina)
+  hasta la desembocadura. Lo medido es lluvia de estaciones interpolada (llega con 1 o 2 días de demora); lo previsto, GFS.
+  Las subcuencas y sus series están en `modelo/cuenca_uruguay.json`.
+- **Vientos:** viento hora por hora en la Boca y en el Río de la Plata (GFS, ECMWF e ICON), mapa de viento de la región
+  y el cuadro oficial de Windguru del spot 70821 (Boca), que se carga en el navegador.
+- **Sudestada:** se busca en el Río de la Plata (30 km/h) y en la Boca (17 km/h, `sudestada_boca_kmh`), 12 horas seguidas.
+
+## Colores del panel
+Una sola escala para todo: **verde** (poco o normal), **amarillo**, **naranja**, **rojo** (mucho) y **violeta** (extremo); gris es sin dato.
+El viento sigue a Windguru (cortes en 28, 39, 48 y 57 km/h, unos 15, 21, 26 y 31 nudos) y la lluvia de un día a Hidráulica
+(0, 1 a 40, 41 a 80 y más de 80 mm). En altura, rojo es llegar al alerta y violeta, a la evacuación. Los cortes están en
+`plantilla.html` (`ESC`) y se ven en el panel, en "Referencia de colores".

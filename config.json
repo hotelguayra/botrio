@@ -1,0 +1,13 @@
+{
+  "umbrales": {
+    "caudal_amarillo": 300,
+    "caudal_naranja": 600,
+    "lluvia_amarillo": 50,
+    "lluvia_naranja": 100
+  },
+  "sudestada_kmh": 30,
+  "sudestada_boca_kmh": 17,
+  "sudestada_horas": 12,
+  "concepcion_alto": 4.0,
+  "hora_resumen": 8
+}
