@@ -37,7 +37,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           python bot.py
-          mkdir sitio && cp panel.html sitio/index.html
+          mkdir sitio && cp panel.html sitio/index.html && cp web/* sitio/
       - name: Guardar historial
         run: |
           url=$(git remote get-url origin)
