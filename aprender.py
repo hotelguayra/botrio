@@ -1,0 +1,122 @@
+"""Aprendizaje diario: compara lo previsto con lo que pasó, corrige lo que sigue y busca a qué se debió el error.
+
+La corrección es el error medio reciente de cada lugar y anticipación, con más peso para los últimos días (TAU) y
+achicado cuando hay pocos casos (K). Cerca del alerta nunca baja la predicción. Los valores salieron de simular 26 años
+día por día (modelo/validar_aprendizaje.py). Dejar que se reajusten solos los pesos de lluvia, viento, etc. empeoraba
+las crecidas; por eso los factores se usan para explicar el error, no para corregir."""
+import json, math
+from datetime import date, timedelta
+from pathlib import Path
+
+TAU, K, TOPE = 20, 15, .5
+LUGARES = ("ciudad", "boca")
+ARRANQUE = Path(__file__).resolve().parent / "modelo" / "arranque.json"
+
+
+def tablas(con):
+    con.executescript("""
+      create table if not exists factores(base, fecha, lluvia, wp, sp, wb, caudal, primary key(base,fecha));
+      create table if not exists salto(t primary key, total, turbinado, vertido, cota);""")
+    if "modelo" not in [c[1] for c in con.execute("pragma table_info(predicciones)")]:
+        con.execute("alter table predicciones add column modelo")      # predicción antes de corregir
+    con.commit()
+
+
+def verificadas(con, hoy):
+    """Última predicción de cada día de emisión contra el máximo medido, solo para días ya terminados."""
+    sal = []
+    for l in LUGARES:
+        for b, f, cen, mod, mi, ma, v in con.execute("""
+                select p.base, p.fecha, p.central, coalesce(p.modelo, p.central), p.minimo, p.maximo, a.v
+                from predicciones p
+                join (select base b, max(emitida) e from predicciones group by base) u on u.b=p.base and u.e=p.emitida
+                join (select substr(t,1,10) d, max(v) v from alturas where lugar=? group by d) a on a.d=p.fecha
+                where p.lugar=? and p.fecha<? order by p.fecha, p.base""", (l, l, hoy)):
+            sal.append({"lugar": l, "base": b, "fecha": f, "h": (date.fromisoformat(f) - date.fromisoformat(b)).days,
+                        "central": cen, "modelo": mod, "real": v, "dentro": mi <= v <= ma})
+    return sal
+
+
+def ajustes(con, hoy):
+    """Corrección en metros por lugar y días de anticipación."""
+    ver, ini = verificadas(con, hoy), json.loads(ARRANQUE.read_text(encoding="utf8"))
+    hd, sal = date.fromisoformat(hoy), {}
+    for l in LUGARES:
+        sal[l] = {}
+        for h in range(1, 8):
+            e = [(x["fecha"], x["real"] - x["modelo"]) for x in ver if x["lugar"] == l and x["h"] == h]
+            corte = min((f for f, _ in e), default="9999")
+            e += [(f, x) for f, x in ini[l][str(h)] if f < min(corte, hoy)]
+            w = [math.exp(-(hd - date.fromisoformat(f)).days / TAU) for f, _ in e]
+            c = sum(a * x for a, (_, x) in zip(w, e)) / (sum(w) + K)
+            sal[l][h] = max(-TOPE, min(TOPE, c))
+    return sal
+
+
+def corregir(c, central, alerta):
+    return max(c, 0.) if central >= alerta - 1 else c
+
+
+def guardar_factores(con, base, filas, salto, t):
+    con.executemany("insert or replace into factores values(?,?,?,?,?,?,?)", [(base, *f) for f in filas])
+    if salto:
+        con.execute("insert or replace into salto values(?,?,?,?,?)",
+                    (t, salto["total"], salto["turbinado"], salto["vertido"], salto["cota"]))
+    con.commit()
+
+
+def explicar(con, modelo, x):
+    """Cuántos metros del error vienen de que la lluvia, el viento o el caudal fueron distintos a lo pronosticado."""
+    b0 = date.fromisoformat(x["base"])
+    col = ("lluvia", "wp", "sp", "wb", "caudal")
+    prev = {f: dict(zip(col, r)) for f, *r in con.execute("select fecha,lluvia,wp,sp,wb,caudal from factores where base=?", (x["base"],))}
+    real = {}
+    for n in range(-3, x["h"] + 1):
+        d = b0 + timedelta(days=n)
+        r = con.execute("select lluvia,wp,sp,wb,caudal from factores where fecha=? and base>? and base<=? order by base limit 1",
+                        (d.isoformat(), d.isoformat(), (d + timedelta(days=3)).isoformat())).fetchone()
+        real[d.isoformat()] = dict(zip(col, r)) if r else None
+    boca = con.execute("select v from alturas where lugar='boca' and substr(t,1,10)<=? order by t desc limit 1", (x["base"],)).fetchone()
+    M, h = modelo[f"{x['lugar']}_{x['h']}"], x["h"]
+    F = lambda n: (b0 + timedelta(days=n)).isoformat()
+
+    def vec(s):
+        q = lambda n: s[F(n)]["caudal"]
+        ll = lambda a, z: sum(s[F(n)]["lluvia"] for n in range(a, z + 1)) / 50
+        v = {11: math.log1p(q(h)), 12: math.log1p(q(h - 1)), 13: math.log1p(q(h - 2)), 15: q(h) / 500, 16: q(h - 2) / 500,
+             17: q(h) / 500 * max(0, boca[0] - 1.5), 18: ll(h - 1, h), 19: ll(h - 4, h - 2),
+             21: s[F(h)]["wp"], 22: s[F(h - 1)]["wp"], 23: s[F(h)]["sp"], 24: s[F(h)]["wb"]}
+        return v
+    try:
+        p, r = vec(prev), vec(real)
+        aporte = lambda js: round(sum((r[j] - p[j]) * M["coef"][j] / M["desvio"][j] for j in js), 2)
+        s = {"lluvia": aporte((18, 19)), "viento": aporte((21, 22, 23, 24)), "caudal": aporte((11, 12, 13, 15, 16, 17))}
+    except (KeyError, TypeError):                    # falta algún día guardado
+        return None
+    s["resto"] = round(x["real"] - x["modelo"] - sum(s.values()), 2)
+    return s
+
+
+def cambio_salto(con, x):
+    """Descarga de Salto Grande (m³/s) al emitir y el día previsto."""
+    g = lambda d: con.execute("select avg(total) from salto where substr(t,1,10)=?", (d,)).fetchone()[0]
+    a, b = g(x["base"]), g(x["fecha"])
+    return [round(a), round(b)] if a and b else None
+
+
+def resumen(con, modelo, hoy, aj):
+    """Lo que muestra el panel."""
+    ver = verificadas(con, hoy)
+    dias = sorted({x["fecha"] for x in ver}, reverse=True)[:7]
+    filas = []
+    for d in dias:
+        for l in LUGARES:
+            c = [x for x in ver if x["fecha"] == d and x["lugar"] == l]
+            for x in ([min(c, key=lambda x: x["h"])] if c else []) + [y for y in c if y["h"] == 3 and min(z["h"] for z in c) != 3]:
+                filas.append({**x, "error": round(x["real"] - x["central"], 2), "causas": explicar(con, modelo, x),
+                              "salto": cambio_salto(con, x)})
+    m = lambda s: round(sum(s) / len(s), 2) if s else None
+    return {"filas": filas, "casos": len(ver),
+            "ajuste": {l: [round(aj[l][h], 2) for h in range(1, 8)] for l in LUGARES},
+            "error": {l: {"con": m([abs(x["real"] - x["central"]) for x in ver if x["lugar"] == l]),
+                          "sin": m([abs(x["real"] - x["modelo"]) for x in ver if x["lugar"] == l])} for l in LUGARES}}

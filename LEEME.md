@@ -34,6 +34,15 @@ Regresión entrenada con datos desde 2000 (INA, Prefectura, ERA5 y GloFAS), un m
 Los coeficientes están en `modelo/modelo.json`. `modelo/entrenar.py` documenta cómo se hizo; para volver a correrlo
 se corre desde `modelo/datos_entrenamiento`, donde están los datos históricos. El historial de alturas, lluvias y predicciones se guarda en `datos/historial.sqlite`.
 
+## Aprendizaje diario (`aprender.py`)
+- Compara cada predicción con el máximo medido ese día y corrige las siguientes con el error medio reciente, por lugar y por
+  días de anticipación. Cerca del alerta (a menos de 1 m) la corrección nunca baja la predicción.
+- Simulado día por día sobre 26 años: a 3 días, el error medio de la ciudad bajó de 0,276 a 0,266 m y el de la Boca de 0,247 a 0,238 m,
+  sin perder detección de crecidas. Se repite con `modelo/validar_aprendizaje.py`.
+- Guarda lluvia, viento, caudal y descarga de Salto Grande para explicar cada error. No reajusta solo el peso de cada factor:
+  en la simulación eso empeoraba las crecidas. Sumar la descarga de Salto Grande tampoco mejoró (ya está la altura de Concordia).
+- La PC y la versión online aprenden por separado, cada una con su historial.
+
 ## Qué muestra el panel
 - **Alturas de la ciudad y la Boca:** lectura horaria de la Municipalidad (gualeguaychu.gov.ar/alturadelrio, Puerto Local
   y Puerto Boca, últimos 3 días). Prefectura aporta el historial más largo, los niveles de alerta y evacuación y los puertos

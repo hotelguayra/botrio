@@ -11,6 +11,8 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parent
 DATOS = BASE / "datos"
 CACHE = DATOS / "cache"
+import aprender
+
 TZ = timezone(timedelta(hours=-3))
 CFG = json.loads((BASE / "config.json").read_text(encoding="utf8"))
 NIVELES = ["verde", "amarillo", "naranja", "rojo"]
@@ -369,7 +371,7 @@ def chance(q, falta):
     return .03 if falta < q[-1] + .3 else 0
 
 
-def predecir(datos, modelo):
+def predecir(datos, modelo, ajustes=None):
     pna, pron, glo = datos["prefectura"], datos["pronostico"], datos["glofas"]
     ult = {k: {} for k in pna}
     for k, v in pna.items():
@@ -425,13 +427,25 @@ def predecir(datos, modelo):
                     res[m, esc] = niv(lugar, 0) + M["ord"] + sum(
                         (a - b) / s * c for a, b, s, c in zip(x, M["media"], M["desvio"], M["coef"]))
             cen = sum(res[m, "mediana"] for m in MODELOS) / len(MODELOS)
+            crudo, c = cen, aprender.corregir(ajustes[lugar][h], cen, al) if ajustes else 0
+            res, cen = {k: p + c for k, p in res.items()}, cen + c      # lo aprendido de los errores recientes
             err = lambda p: M["err"]["bajo" if p < al - 1 else "medio" if p < al - .4 else "alto"]["q"]
             lo, hi = min(res.values()), max(res.values())
             fil.append({"fecha": D(h), "central": round(cen, 2), "min": round(lo + err(lo)[1], 2),
                         "max": round(hi + err(hi)[5], 2), "mae": M["mae"], "extrapola": extra,
+                        "modelo": round(crudo, 2), "ajuste": round(c, 2),
                         "chance": round(sum(chance(err(p), al - p) for p in res.values()) / len(res), 2)})
         sal[lugar] = fil
-    return {"base": dia(base), "dias": sal, "interpolados": interp}
+    med = lambda f: sum(f(m) for m in MODELOS) / len(MODELOS)
+    fac = []
+    for n in range(-3, 8):
+        try:
+            fac.append((D(n), med(lambda m: completar(pron["cuenca"], m, D(n))),
+                        *(med(lambda m: completar(viento[k], m, D(n))) for k in ("WP", "SP", "WB")),
+                        glo["mediana" if n > 0 else "control"].get(D(n)) or glo["control"][D(n)]))
+        except (KeyError, ValueError):
+            continue                                 # el viento guarda pocos días hacia atrás
+    return {"base": dia(base), "dias": sal, "interpolados": interp, "factores": fac}
 
 
 # ---------------------------------------------------------------- análisis
@@ -581,7 +595,7 @@ def evaluar(datos, pred, lluvia, sud):
 
 
 # ---------------------------------------------------------------- historial
-def guardar(con, datos, pred, alerta):
+def guardar_alturas(con, datos):
     con.executescript("""
       create table if not exists alturas(lugar, t, v, primary key(lugar,t));
       create table if not exists lluvias(estacion, fecha, mm, primary key(estacion,fecha));
@@ -592,14 +606,20 @@ def guardar(con, datos, pred, alerta):
     if datos["prefectura"]:
         con.executemany("insert or replace into alturas values(?,?,?)",
                         [(l, t, v) for l, x in datos["prefectura"].items() for t, v in x["obs"]])
+    aprender.tablas(con)
+
+
+def guardar(con, datos, pred, alerta):
     if datos["lluvia"]:
         con.executemany("insert or replace into lluvias values(?,?,?)",
                         [(e, f, v) for f, x in datos["lluvia"].items() for e, v in x.items()])
     t = ahora().isoformat(timespec="minutes")
     if pred:
-        con.executemany("insert or replace into predicciones values(?,?,?,?,?,?,?,?)",
-                        [(t, pred["base"], l, p["fecha"], p["central"], p["min"], p["max"], p["chance"])
+        con.executemany("insert or replace into predicciones(emitida,base,lugar,fecha,central,minimo,maximo,chance,modelo)"
+                        " values(?,?,?,?,?,?,?,?,?)",
+                        [(t, pred["base"], l, p["fecha"], p["central"], p["min"], p["max"], p["chance"], p["modelo"])
                          for l, x in pred["dias"].items() for p in x])
+        aprender.guardar_factores(con, pred["base"], pred.pop("factores"), datos["salto"], t)
     con.execute("insert or replace into corridas values(?,?,?,?)",
                 (t, *(alerta[k]["nivel"] for k in ("general", "cuenca", "uruguay"))))
     con.commit()
@@ -677,18 +697,28 @@ def viento_horario(pron):
 def main():
     datos, estado = recolectar()
     modelo = json.loads((BASE / "modelo" / "modelo.json").read_text())
-    pred = None
+    con = sqlite3.connect(DATOS / "historial.sqlite")
+    guardar_alturas(con, datos)
+    hoy, aj, pred = dia(ahora().date()), None, None
+    try:
+        aj = aprender.ajustes(con, hoy)
+    except Exception as e:                           # sin corrección, pero con predicción
+        print(f"[aprendizaje] {type(e).__name__}: {e}", file=sys.stderr)
     if datos["prefectura"] and datos["pronostico"] and datos["glofas"]:
         try:
-            pred = predecir(datos, modelo)
+            pred = predecir(datos, modelo, aj)
         except Exception as e:
             print(f"[prediccion] {type(e).__name__}: {e}", file=sys.stderr)
     sud = sudestada(datos["pronostico"]) if datos["pronostico"] else None
     lluvia = lluvia_estaciones(datos)
     alerta = evaluar(datos, pred, lluvia, sud)
-    con = sqlite3.connect(DATOS / "historial.sqlite")
     guardar(con, datos, pred, alerta)
-    ac = aciertos(con)
+    ac, apr = aciertos(con), None
+    if aj:
+        try:
+            apr = aprender.resumen(con, modelo, hoy, aj)
+        except Exception as e:
+            print(f"[aprendizaje] {type(e).__name__}: {e}", file=sys.stderr)
     aviso = "omitido" if "--sin-avisos" in sys.argv else telegram(con, datos, pred, alerta, estado)
     con.close()
     txt = mensaje(datos, pred, alerta, estado)
@@ -702,7 +732,7 @@ def main():
     panel = {"generado": ahora().isoformat(timespec="minutes"), "alerta": alerta, "alturas": pna, "pred": pred,
              "lluvia": lluvia, "cuenca": {MODELOS[m]: v for m, v in pron["cuenca"].items()} if pron else None,
              "glofas": datos["glofas"], "sud": sud, "salto": datos["salto"], "ina": datos["ina"], "fuentes": estado,
-             "aciertos": ac, "umbrales": CFG["umbrales"],
+             "aciertos": ac, "aprendizaje": apr, "umbrales": CFG["umbrales"],
              "uruguay": {"geo": GEO_URUGUAY, "lluvia": datos["lluvia_uruguay"]},
              "viento_region": datos["viento_region"], "viento_hora": viento_horario(pron),
              "rios": json.loads((BASE / "modelo" / "rios.json").read_text())}
