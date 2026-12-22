@@ -141,7 +141,7 @@ const lluviaDia=d=>D.cuenca?prom(Object.values(D.cuenca).map(m=>m[d])):null;
 
 // ================================================================ AHORA
 H.push(`<section id="ahora"><h1>Vigilancia de crecidas: Gualeguaychú y Boca</h1><p class="sub">Actualizado el ${ds(D.generado)} a las ${D.generado.slice(11)}. Se recarga solo cada 15 minutos.</p>`);
-if(viejo>9)H.push(`<div class="card alerta" style="--c:var(--esd)"><b>Este panel no se actualiza hace ${Math.round(viejo)} horas.</b> No lo uses para decidir: mirá las fuentes oficiales.</div>`);
+if(viejo>3)H.push(`<div class="card alerta" style="--c:var(--esd)"><b>Este panel no se actualiza hace ${Math.round(viejo)} horas.</b> No lo uses para decidir: mirá las fuentes oficiales.</div>`);
 H.push(`<div class="card alerta" style="--c:${cn(A.general.nivel)}"><p class="sub">Vigilancia general</p>${niv(A.general.nivel)}<ul>${A.general.motivos.map(x=>`<li>${$(x)}</li>`).join("")}</ul><p class="sub" style="margin-top:10px">Es una estimación propia, no un alerta oficial. Ante una emergencia seguí a Prefectura y Defensa Civil (103).</p></div>`);
 function brujula(w,s=96){const k=lvl(w?.vel,ESC.viento);
   let g=`<svg viewBox="-50 -50 100 100" style="width:${s}px;height:${s}px;flex:none" role="img" aria-label="${w?`Viento del ${card(w.dir)}, ${Math.round(w.vel)} km/h`:"Sin datos de viento"}"><circle r="46" fill="var(--surface2)" stroke="var(--line)" stroke-width="2"/>`;

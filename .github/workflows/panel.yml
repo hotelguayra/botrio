@@ -1,7 +1,7 @@
 name: Panel de crecidas
 on:
   schedule:
-    - cron: "17 1,4,7,10,13,16,19,22 * * *"   # cada 3 horas (UTC)
+    - cron: "17 * * * *"   # cada hora, a los 17 minutos
   workflow_dispatch:
   push:
     branches: [main]
