@@ -37,6 +37,9 @@ Para 5 a 7 días se suma un ajuste por la altura de Paso de los Libres del día 
 **Reflejo del Uruguay:** Concepción es cerca de la mitad de Concordia (1 día después) y Gualeguaychú cerca de un cuarto (2 días después).
 Con Concordia en 9,5 a 10,5 m, la mediana desde 2000 es 4,89 m y 2,68 m. El caudal propio del Gualeguaychú se suma a eso.
 
+**Control de saltos imposibles:** se aparta la altura que cambia más que `SALTO_MAX` (en `bot.py`) y que la lectura siguiente no confirma.
+Si es la última, queda en espera. Las apartadas de los últimos 10 días se ven en el panel, en "Alturas".
+
 ## Aprendizaje diario (`aprender.py`)
 - Compara cada predicción con el máximo medido ese día y corrige las siguientes con el error medio reciente, por lugar y por
   días de anticipación. Cerca del alerta (a menos de 1 m) la corrección nunca baja la predicción.

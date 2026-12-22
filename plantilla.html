@@ -221,6 +221,7 @@ function grafico(l){
   return s+"</svg>";
 }
 H.push(`<section class="sec" id="alturas"><h2>Alturas medidas y previstas</h2><p class="sub">Ciudad y Boca: lectura horaria de la Municipalidad de Gualeguaychú (antes, Prefectura Naval). Predicción propia. El fondo usa la escala de colores: rojo desde el alerta, violeta desde la evacuación.</p>`);
+if(D.apartadas?.length)H.push(`<div class="card" style="border-left:4px solid var(--e2,#e8a33d)"><h3>⚠ Lecturas apartadas</h3><p>El bot no usó estas alturas porque el salto no es creíble:</p><ul>${D.apartadas.map(x=>`<li><b>${NOM[x.lugar]||D.arriba?.[x.lugar]?.nombre||x.lugar}: ${n(x.v)} m</b>, ${fd(x.t)} ${x.t.slice(11)}. ${x.motivo=="error"?"Las lecturas vecinas la contradicen.":"Es la última: si la próxima la confirma, se usa. <b>Si ves subir el río, no esperes al bot.</b>"}</li>`).join("")}</ul></div>`);
 if(D.alturas){
   H.push('<div class="grid">');
   for(const l of ["ciudad","boca"]){

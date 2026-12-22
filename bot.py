@@ -326,6 +326,34 @@ FUENTES = {"municipio": ("Municipalidad de Gualeguaychú: altura del río (ciuda
            "viento_region": ("Open-Meteo: viento en la región", leer_viento_region, 18, "https://open-meteo.com/")}
 
 
+# Mayor cambio creíble (m) entre lecturas separadas 12 a 24 h, según el historial desde 2000. Concordia y Santo Tomé
+# cambian más rápido (Salto Grande y crecidas de aguas arriba).
+SALTO_MAX = {"concordia": 4.5, "concepcion": 2., "ciudad": 2., "boca": 2., "stome": 4.5, "libres": 2.5, "caseros": 2.5}
+
+
+def filtrar_saltos(lugar, obs):
+    """Separa lecturas imposibles (p. ej. 10,42 -> 1,80 -> 10,90). Un salto grande vale solo si la lectura siguiente lo
+    confirma; si es la última, queda en espera. Devuelve (lecturas buenas, apartadas)."""
+    def lim(a, b):
+        h = (datetime.fromisoformat(b[0]) - datetime.fromisoformat(a[0])).total_seconds() / 3600
+        return SALTO_MAX[lugar] * (math.sqrt(h / 24) if h > 24 else min(1, max(.35, math.sqrt(h / 12))))
+    salta = lambda a, b: abs(b[1] - a[1]) > lim(a, b)
+    obs, ok, mal = [tuple(o) for o in obs], [], []
+    if len(obs) > 2 and salta(obs[0], obs[1]) and not salta(obs[1], obs[2]) and salta(obs[0], obs[2]):
+        mal.append((*obs.pop(0), "error"))           # la primera es la equivocada
+    for i, o in enumerate(obs):
+        if ok and salta(ok[-1], o):
+            if i == len(obs) - 1:
+                mal.append((*o, "a confirmar"))
+                continue
+            s = obs[i + 1]
+            if salta(o, s) or abs(s[1] - ok[-1][1]) < abs(s[1] - o[1]):
+                mal.append((*o, "error"))
+                continue
+        ok.append(o)
+    return ok, mal
+
+
 def recolectar():
     """Cada fuente falla por separado; si falla usa la última copia, siempre que no sea vieja."""
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -367,6 +395,12 @@ def recolectar():
     if p and not all(p[l]["obs"] for l in ("ciudad", "boca")):      # reemplazo del INA sin la Municipalidad
         estado["prefectura"]["estado"] = "sin datos"
         p = datos["prefectura"] = None
+    apartadas, desde = [], (ahora() - timedelta(days=10)).isoformat()
+    for grupo in (p, datos["arriba"]):
+        for l, x in (grupo or {}).items():
+            x["obs"], mal = filtrar_saltos(l, x["obs"])
+            apartadas += [{"lugar": l, "t": t, "v": v, "motivo": m} for t, v, m in mal if t >= desde]
+    datos["apartadas"] = apartadas
     if p:
         t = min(datetime.fromisoformat(p[l]["obs"][-1][0]) for l in ("ciudad", "boca"))
         if ahora() - t > timedelta(hours=36):
@@ -704,6 +738,9 @@ def mensaje(datos, pred, alerta, estado):
     malas = [e["nombre"] for e in estado.values() if e["estado"] != "ok"]
     if malas:
         s += ["", "⚠️ Sin actualizar: " + "; ".join(malas)]
+    if datos["apartadas"]:
+        s += ["", "⚠️ Lecturas apartadas por salto imposible: " + "; ".join(
+            f"{x['lugar']} {x['v']:.2f} m ({x['t'][8:10]}/{x['t'][5:7]} {x['t'][11:]}, {x['motivo']})" for x in datos["apartadas"])]
     s = [coma(x) for x in s]
     return "\n".join(s + ["", "Estimación propia, no es un alerta oficial. Emergencias: Defensa Civil 103."])
 
@@ -781,7 +818,7 @@ def main():
     pron = datos["pronostico"]
     panel = {"generado": ahora().isoformat(timespec="minutes"), "alerta": alerta, "alturas": pna, "pred": pred,
              "lluvia": lluvia, "cuenca": {MODELOS[m]: v for m, v in pron["cuenca"].items()} if pron else None,
-             "glofas": datos["glofas"], "sud": sud, "salto": datos["salto"], "arriba": datos["arriba"], "ina": datos["ina"], "fuentes": estado,
+             "glofas": datos["glofas"], "sud": sud, "salto": datos["salto"], "arriba": datos["arriba"], "apartadas": datos["apartadas"], "ina": datos["ina"], "fuentes": estado,
              "aciertos": ac, "aprendizaje": apr, "umbrales": CFG["umbrales"],
              "uruguay": {"geo": GEO_URUGUAY, "lluvia": datos["lluvia_uruguay"]},
              "viento_region": datos["viento_region"], "viento_hora": viento_horario(pron),
