@@ -18,7 +18,8 @@ def tablas(con):
       create table if not exists factores(base, fecha, lluvia, wp, sp, wb, caudal, primary key(base,fecha));
       create table if not exists salto(t primary key, total, turbinado, vertido, cota);
       create table if not exists suelo(base, fecha, propia, uruguay, primary key(base,fecha));
-      create table if not exists traslados(desde, hasta, fecha, altura, dias, primary key(desde,hasta,fecha));""")
+      create table if not exists traslados(desde, hasta, fecha, altura, dias, primary key(desde,hasta,fecha));
+      create table if not exists lluvia_prevista(base, fecha, estacion, mm, minimo, maximo, primary key(base,fecha,estacion));""")
     if "modelo" not in [c[1] for c in con.execute("pragma table_info(predicciones)")]:
         con.execute("alter table predicciones add column modelo")      # predicción antes de corregir
     con.commit()
@@ -35,8 +36,46 @@ def verificadas(con, hoy):
                 join (select substr(t,1,10) d, max(v) v from alturas where lugar=? group by d) a on a.d=p.fecha
                 where p.lugar=? and p.fecha<? order by p.fecha, p.base""", (l, l, hoy)):
             sal.append({"lugar": l, "base": b, "fecha": f, "h": (date.fromisoformat(f) - date.fromisoformat(b)).days,
-                        "central": cen, "modelo": mod, "real": v, "dentro": mi <= v <= ma})
+                        "central": cen, "modelo": mod, "real": v, "min": mi, "max": ma, "dentro": mi <= v <= ma})
     return sal
+
+
+TRAMOS = {"corto": (1, 3), "largo": (4, 7)}           # días de anticipación
+
+
+def _cuenta(c):
+    """Resumen de una lista de casos con real, previsto y dentro."""
+    e = [x["real"] - x["previsto"] for x in c]
+    return {"n": len(c), "dias": len({x["fecha"] for x in c}), "error": sum(map(abs, e)) / len(e), "sesgo": sum(e) / len(e),
+            "sube": sum(x > 0 for x in e), "baja": sum(x < 0 for x in e), "dentro": sum(x["dentro"] for x in c)} if c else None
+
+
+def aciertos(con, hoy, niveles):
+    """Resultado real del bot: lo que mostró cada día (con corrección) contra el máximo medido. niveles: lugar -> alerta."""
+    ver = [{**x, "previsto": x["central"]} for x in verificadas(con, hoy)]
+    dias = sorted({x["fecha"] for x in ver}, reverse=True)
+    sal = {"dias": len(dias), "desde": dias[-1] if dias else None, "lugares": {},
+           "casos": [{k: x[k] for k in ("lugar", "fecha", "h", "previsto", "min", "max", "real", "dentro")}
+                     for x in ver if x["fecha"] in dias[:7]]}
+    for l in LUGARES:
+        c = [x for x in ver if x["lugar"] == l]
+        sal["lugares"][l] = {"alto_desde": round(niveles[l] - 1, 2), "alto": _cuenta([x for x in c if x["real"] >= niveles[l] - 1]),
+                             **{t: _cuenta([x for x in c if a <= x["h"] <= z]) for t, (a, z) in TRAMOS.items()}}
+    sal["lluvia"] = aciertos_lluvia(con, hoy)
+    return sal
+
+
+def aciertos_lluvia(con, hoy):
+    """Lluvia prevista contra medida: promedio de las mismas estaciones, de 9 a 9 h. Pide 6 estaciones con dato."""
+    c = [{"base": b, "fecha": f, "h": (date.fromisoformat(f) - date.fromisoformat(b)).days, "previsto": p, "min": mi, "max": ma,
+          "real": r, "dentro": mi <= r <= ma, "estaciones": k} for b, f, p, mi, ma, r, k in con.execute("""
+            select p.base, p.fecha, avg(p.mm), avg(p.minimo), avg(p.maximo), avg(l.mm), count(*) from lluvia_prevista p
+            join lluvias l on l.estacion=p.estacion and l.fecha=p.fecha and l.mm is not null
+            where p.fecha<=? group by p.base, p.fecha having count(*)>=6 order by p.fecha desc, p.base desc""", (hoy,))]
+    dias = sorted({x["fecha"] for x in c}, reverse=True)[:7]
+    return {"desde": con.execute("select min(base) from lluvia_prevista").fetchone()[0],
+            **{t: _cuenta([x for x in c if a <= x["h"] <= z]) for t, (a, z) in TRAMOS.items()},
+            "casos": [x for x in c if x["fecha"] in dias]}
 
 
 def ajustes(con, hoy):

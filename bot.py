@@ -834,6 +834,11 @@ def guardar(con, datos, pred, alerta):
     if datos["lluvia"]:
         con.executemany("insert or replace into lluvias values(?,?,?)",
                         [(e, f, v) for f, x in datos["lluvia"].items() for e, v in x.items()])
+    if datos["pronostico"]:                          # queda el primer pronóstico de cada día, hecho antes de que llueva
+        try:
+            con.executemany("insert or ignore into lluvia_prevista values(?,?,?,?,?,?)", lluvia_prevista(datos["pronostico"], ahora()))
+        except Exception as e:                       # es un registro aparte: no frena el panel
+            print(f"[lluvia prevista] {type(e).__name__}: {e}", file=sys.stderr)
     t = ahora().isoformat(timespec="minutes")
     if pred:
         con.executemany("insert or replace into predicciones(emitida,base,lugar,fecha,central,minimo,maximo,chance,modelo)"
@@ -846,16 +851,21 @@ def guardar(con, datos, pred, alerta):
     con.commit()
 
 
-def aciertos(con):
-    """Compara predicciones pasadas con el máximo medido cada día ya terminado."""
-    r = {}
-    for l in ("ciudad", "boca"):
-        f = con.execute("""select abs(p.central-a.v), a.v between p.minimo and p.maximo from predicciones p
-            join (select substr(t,1,10) d, max(v) v from alturas where lugar=? group by d) a on a.d=p.fecha
-            where p.lugar=? and p.fecha<?""", (l, l, dia(ahora().date()))).fetchall()
-        r[l] = {"n": len(f), "error": round(sum(x[0] for x in f) / len(f), 2),
-                "dentro": round(100 * sum(x[1] for x in f) / len(f))} if f else None
-    return r
+def lluvia_prevista(pron, t):
+    """Lluvia prevista por estación en los mismos días de 9 a 9 h que mide Hidráulica. Solo días que todavía no empezaron."""
+    sal, idx = [], {x: i for i, x in enumerate(pron["horas_est"])}
+    for h in range(1, 8):
+        ini = datetime.combine(t.date() + timedelta(days=h - 1), datetime.min.time()) + timedelta(hours=9)
+        i = idx.get((ini + timedelta(hours=1)).strftime("%Y-%m-%dT%H:00"))   # cada valor es la lluvia de la hora anterior
+        if ini < t or i is None:
+            continue
+        for red, nom, *_ in ESTACIONES:
+            r = [sum(max(0, x) for x in v) for v in (pron["estaciones"][nom][m][i:i + 24] for m in MODELOS)
+                 if len(v) == 24 and None not in v]
+            if r:
+                sal.append((dia(t.date()), dia(t.date() + timedelta(days=h)), red, round(sum(r) / len(r), 1),
+                            round(min(r), 1), round(max(r), 1)))
+    return sal
 
 
 # ---------------------------------------------------------------- avisos
@@ -946,7 +956,11 @@ def main():
     lluvia = lluvia_estaciones(datos)
     alerta = evaluar(datos, pred, lluvia, sud)
     guardar(con, datos, pred, alerta)
-    ac, apr = aciertos(con), None
+    ac = apr = None
+    try:
+        ac = aprender.aciertos(con, hoy, {l: NIVELES_PNA[l][0] for l in aprender.LUGARES})
+    except Exception as e:
+        print(f"[aciertos] {type(e).__name__}: {e}", file=sys.stderr)
     if aj:
         try:
             apr = aprender.resumen(con, {**modelo, **MED}, hoy, aj)
