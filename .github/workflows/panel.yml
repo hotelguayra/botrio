@@ -3,6 +3,8 @@ on:
   schedule:
     - cron: "17 1,4,7,10,13,16,19,22 * * *"   # cada 3 horas (UTC)
   workflow_dispatch:
+  push:
+    branches: [main]
 permissions:
   contents: write
   pages: write

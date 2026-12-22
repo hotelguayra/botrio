@@ -6,6 +6,10 @@
   Si la PC estaba apagada, corre al volver. El resultado queda en `datos/ultima_corrida.log`.
 - **Quitar la tarea:** en PowerShell, `Unregister-ScheduledTask "Bot Rio Gualeguaychu"`.
 
+- **Online:** https://hotelguayra.github.io/botrio/ se actualiza cada 3 horas con GitHub Actions, aunque la PC esté apagada.
+  Prefectura no responde fuera de Argentina: ahí las alturas de Concordia, Concepción y la Boca salen del INA (una por día)
+  y los niveles de alerta son los fijos de `NIVELES_PNA`, en `bot.py`.
+
 ## Avisos por Telegram
 1. En Telegram, abrir @BotFather, mandar `/newbot` y seguir los pasos. Entrega un token.
 2. Buscar el bot nuevo y mandarle "hola".

@@ -43,12 +43,12 @@ def ahora():
     return datetime.now(TZ).replace(tzinfo=None)
 
 
-def bajar(url, post=None, binario=False, intentos=3):
+def bajar(url, post=None, binario=False, intentos=3, espera=60):
     cuerpo = urllib.parse.urlencode(post).encode() if post else None
     for n in range(intentos):
         try:
             r = urllib.request.Request(url, data=cuerpo, headers={"User-Agent": "Mozilla/5.0 (panel-rio)"})
-            with urllib.request.urlopen(r, timeout=60) as f:
+            with urllib.request.urlopen(r, timeout=espera) as f:
                 b = f.read()
             return b if binario else b.decode("utf8", "replace")
         except Exception:
@@ -76,7 +76,7 @@ def dia(d):
 # ---------------------------------------------------------------- fuentes
 def leer_prefectura():
     """Alturas actuales (portada) + historial reciente de cada puerto."""
-    pag = bajar(URL_PNA)
+    pag = bajar(URL_PNA, intentos=2, espera=20)
     meses = dict(ENE=1, JAN=1, FEB=2, MAR=3, ABR=4, APR=4, MAY=5, JUN=6, JUL=7, AGO=8, AUG=8,
                  SEP=9, SET=9, OCT=10, NOV=11, DIC=12, DEC=12)
     sal = {}
@@ -95,6 +95,30 @@ def leer_prefectura():
                       "obs": sorted(obs.items())}
     if set(sal) != {v[0] for v in PUERTOS.values()}:
         raise ValueError("Prefectura: faltan puertos en la tabla")
+    return sal
+
+
+# Niveles de alerta y evacuación de Prefectura al 22/12/2026, para cuando no se la puede consultar
+NIVELES_PNA = {"concordia": (11.0, 12.5), "concepcion": (5.3, 6.3), "ciudad": (3.5, 3.8), "boca": (2.9, 3.1)}
+SERIES_INA = {"concordia": 79, "concepcion": 81, "boca": 84}
+
+
+def leer_alturas_ina():
+    """Reemplazo de Prefectura, que no responde fuera de Argentina (p. ej. desde GitHub): una lectura por día del INA.
+    El INA no tiene la ciudad al día: esa altura la aporta la Municipalidad en recolectar()."""
+    hoy = ahora().date()
+    sal = {k: {"alerta": a, "evacuacion": e, "obs": []} for k, (a, e) in NIVELES_PNA.items()}
+    for k, n in SERIES_INA.items():
+        q = urllib.parse.urlencode(dict(timestart=dia(hoy - timedelta(days=35)), timeend=dia(hoy + timedelta(days=1))))
+        filas = json.loads(bajar(f"https://alerta.ina.gob.ar/a5/obs/puntual/series/{n}/observaciones?{q}"))
+        obs = {}
+        for f in filas:
+            if f.get("valor") is not None and -1 < float(f["valor"]) < 20:
+                t = datetime.fromisoformat(f["timestart"].replace("Z", "+00:00")).astimezone(TZ)
+                obs[t.strftime("%Y-%m-%dT%H:%M")] = float(f["valor"])
+        if not obs or ahora() - datetime.fromisoformat(max(obs)) > timedelta(hours=72):
+            raise ValueError(f"INA: sin alturas recientes de {k}")
+        sal[k]["obs"] = sorted(obs.items())
     return sal
 
 
@@ -276,6 +300,13 @@ def recolectar():
         except Exception as e:
             print(f"[{k}] {type(e).__name__}: {e}", file=sys.stderr)
             datos[k], est, t = None, "sin datos", None
+            if k == "prefectura":
+                try:
+                    datos[k], est, t = leer_alturas_ina(), "reemplazo: INA", ahora()
+                    estado[k] = {"nombre": nombre, "estado": est, "hora": t.strftime("%d/%m %H:%M"), "url": url}
+                    continue
+                except Exception as e2:
+                    print(f"[alturas INA] {type(e2).__name__}: {e2}", file=sys.stderr)
             if arch.exists():
                 c = json.loads(arch.read_text(encoding="utf8"))
                 t = datetime.fromisoformat(c["t"])
@@ -291,6 +322,9 @@ def recolectar():
             o = dict(p[l]["obs"])
             o.update(m[l])
             p[l]["obs"] = sorted(o.items())
+    if p and not all(p[l]["obs"] for l in ("ciudad", "boca")):      # reemplazo del INA sin la Municipalidad
+        estado["prefectura"]["estado"] = "sin datos"
+        p = datos["prefectura"] = None
     if p:
         t = min(datetime.fromisoformat(p[l]["obs"][-1][0]) for l in ("ciudad", "boca"))
         if ahora() - t > timedelta(hours=36):
