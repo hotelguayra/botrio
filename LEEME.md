@@ -31,6 +31,12 @@ Regresión entrenada con datos desde 2000 (INA, Prefectura, ERA5 y GloFAS), un m
 Los coeficientes están en `modelo/modelo.json`. `modelo/entrenar.py` documenta cómo se hizo; para volver a correrlo
 se corre desde `modelo/datos_entrenamiento`, donde están los datos históricos. El historial de alturas, lluvias y predicciones se guarda en `datos/historial.sqlite`.
 
+Para 5 a 7 días se suma un ajuste por la altura de Paso de los Libres del día anterior (`modelo/libres.json`, hecho con
+`modelo/entrenar_libres.py`). Si falta ese dato, no se ajusta. Orden para rehacer todo: `entrenar.py`, `validar_aprendizaje.py`, `entrenar_libres.py`.
+
+**Reflejo del Uruguay:** Concepción es cerca de la mitad de Concordia (1 día después) y Gualeguaychú cerca de un cuarto (2 días después).
+Con Concordia en 9,5 a 10,5 m, la mediana desde 2000 es 4,89 m y 2,68 m. El caudal propio del Gualeguaychú se suma a eso.
+
 ## Aprendizaje diario (`aprender.py`)
 - Compara cada predicción con el máximo medido ese día y corrige las siguientes con el error medio reciente, por lugar y por
   días de anticipación. Cerca del alerta (a menos de 1 m) la corrección nunca baja la predicción.

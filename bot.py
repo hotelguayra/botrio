@@ -124,6 +124,24 @@ def leer_alturas_ina():
     return sal
 
 
+PUERTOS_ARRIBA = {"stome": ("Santo Tomé", 68, 11.5), "libres": ("Paso de los Libres", 72, 7.5), "caseros": ("Monte Caseros", 74, 7.5)}
+
+
+def leer_rio_arriba():
+    """Puertos del Uruguay aguas arriba de Salto Grande (INA, una lectura por día): muestran el agua que viene."""
+    hoy, sal = ahora().date(), {}
+    q = urllib.parse.urlencode(dict(timestart=dia(hoy - timedelta(days=15)), timeend=dia(hoy + timedelta(days=1))))
+    for k, (nombre, n, alerta) in PUERTOS_ARRIBA.items():
+        filas = json.loads(bajar(f"https://alerta.ina.gob.ar/a5/obs/puntual/series/{n}/observaciones?{q}"))
+        obs = {datetime.fromisoformat(f["timestart"].replace("Z", "+00:00")).astimezone(TZ).strftime("%Y-%m-%dT%H:%M"):
+               float(f["valor"]) for f in filas if f.get("valor") is not None and -1 < float(f["valor"]) < 30}
+        if obs:
+            sal[k] = {"nombre": nombre, "alerta": alerta, "obs": sorted(obs.items())}
+    if "libres" not in sal:
+        raise ValueError("INA: sin alturas de Paso de los Libres")
+    return sal
+
+
 def alturas_guardadas():
     """Último recurso si no responden ni Prefectura ni el INA: las lecturas del historial, si tienen menos de 48 h."""
     con = sqlite3.connect(DATOS / "historial.sqlite")
@@ -258,6 +276,8 @@ def leer_ina():
 
 GEO_URUGUAY = json.loads((BASE / "modelo" / "cuenca_uruguay.json").read_text(encoding="utf8"))
 
+LIBRES = json.loads((BASE / "modelo" / "libres.json").read_text(encoding="utf8"))
+
 
 def leer_lluvia_uruguay():
     """Lluvia media por subcuenca del río Uruguay (INA): medida (estaciones interpoladas) y prevista (GFS).
@@ -302,6 +322,7 @@ FUENTES = {"municipio": ("Municipalidad de Gualeguaychú: altura del río (ciuda
            "ina": ("INA: reporte diario", leer_ina, 96, "https://alerta.ina.gob.ar/a5/reportes/reporte_diario"),
            "lluvia_uruguay": ("INA: lluvia por subcuenca del río Uruguay", leer_lluvia_uruguay, 48,
                               "https://alerta.ina.gob.ar/pub/mapa"),
+           "arriba": ("INA: puertos del Uruguay aguas arriba", leer_rio_arriba, 48, "https://alerta.ina.gob.ar/pub/mapa"),
            "viento_region": ("Open-Meteo: viento en la región", leer_viento_region, 18, "https://open-meteo.com/")}
 
 
@@ -433,17 +454,27 @@ def predecir(datos, modelo, ajustes=None):
                 r(h - 1, h) / 50, r(h - 4, h - 2) / 50, r(-6, 0) / 50,
                 w("WP", h), w("WP", h - 1), w("SP", h), w("WB", h), w("WP", 0), w("SP", 0)]
 
+    def libres(lugar, h):
+        """Ajuste por Paso de los Libres (5 a 7 días), con la altura del día anterior. Sin dato, no ajusta."""
+        M = LIBRES.get(f"{lugar}_{h}")
+        u = {t[:10]: x for t, x in ((datos.get("arriba") or {}).get("libres") or {"obs": []})["obs"]}
+        a = [next((u[D(n - j)] for j in range(4) if D(n - j) in u), None) for n in (-1, -2, -4)]
+        if not M or None in a:
+            return 0.
+        x = [min(max(v, lo), hi) for v, lo, hi in zip((a[0], a[0] - a[1], a[0] - a[2]), M["min"], M["max"])]
+        return M["ord"] + sum((v - m) / s * c for v, m, s, c in zip(x, M["media"], M["desvio"], M["coef"]))
+
     sal = {}
     for lugar in ("ciudad", "boca"):
         al, fil = pna[lugar]["alerta"], []
         for h in range(1, 8):
             M = modelo[f"{lugar}_{h}"]
-            res, extra = {}, False
+            res, extra, ajl = {}, False, libres(lugar, h)
             for m in MODELOS:
                 for esc in ("control", "mediana", "p25", "p75"):
                     x = variables(h, m, esc)
                     extra |= any(x[j] > M["max"][j] * 1.02 + .01 for j in (11, 15, 18, 19))
-                    res[m, esc] = niv(lugar, 0) + M["ord"] + sum(
+                    res[m, esc] = niv(lugar, 0) + ajl + M["ord"] + sum(
                         (a - b) / s * c for a, b, s, c in zip(x, M["media"], M["desvio"], M["coef"]))
             cen = sum(res[m, "mediana"] for m in MODELOS) / len(MODELOS)
             crudo, c = cen, aprender.corregir(ajustes[lugar][h], cen, al) if ajustes else 0
@@ -750,7 +781,7 @@ def main():
     pron = datos["pronostico"]
     panel = {"generado": ahora().isoformat(timespec="minutes"), "alerta": alerta, "alturas": pna, "pred": pred,
              "lluvia": lluvia, "cuenca": {MODELOS[m]: v for m, v in pron["cuenca"].items()} if pron else None,
-             "glofas": datos["glofas"], "sud": sud, "salto": datos["salto"], "ina": datos["ina"], "fuentes": estado,
+             "glofas": datos["glofas"], "sud": sud, "salto": datos["salto"], "arriba": datos["arriba"], "ina": datos["ina"], "fuentes": estado,
              "aciertos": ac, "aprendizaje": apr, "umbrales": CFG["umbrales"],
              "uruguay": {"geo": GEO_URUGUAY, "lluvia": datos["lluvia_uruguay"]},
              "viento_region": datos["viento_region"], "viento_hora": viento_horario(pron),
