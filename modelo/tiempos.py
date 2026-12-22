@@ -2,8 +2,9 @@
 Solo biblioteca estándar: lo usan el bot (alturas nuevas) y modelo/medir_suelo.py (historial desde 2000)."""
 from datetime import date, timedelta
 
-TRAMOS = [("libres", "concordia", 8), ("concordia", "concepcion", 5), ("concepcion", "boca", 5)]   # días máximos de espera
-SUBA_MIN = {"libres": 1., "concordia": 1., "concepcion": .6, "boca": .4}
+TRAMOS = [("libres", "concordia", 8), ("concordia", "concepcion", 5), ("concepcion", "boca", 5),
+          ("rn130", "rp39", 6), ("rp39", "ciudad", 6)]   # días máximos de espera
+SUBA_MIN = {"libres": 1., "concordia": 1., "concepcion": .6, "boca": .4, "rn130": 1., "rp39": 1.5, "ciudad": .4}
 
 
 def picos(serie, lugar, margen=4):

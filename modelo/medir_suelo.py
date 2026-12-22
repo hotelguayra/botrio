@@ -38,6 +38,7 @@ for h in range(1,8):
 s={}
 for k,a in (('libres','h72'),('concordia','h79'),('concepcion','h81'),('boca','h84')):
   l=daily(rd(a+'.json'))[1];s[k]={(D0+timedelta(i)).isoformat():float(l[i]) for i in range(N) if not np.isnan(l[i])}
+s.update(J('medidores.json'));s['ciudad']={(D0+timedelta(i)).isoformat():float(Cl[i]) for i in range(N) if not np.isnan(Cl[i])}
 tr=tiempos.traslados(s);tt=[]
 for a,b,_ in tiempos.TRAMOS:
   r=[(v,n) for x,y,f,v,n in tr if (x,y)==(a,b)];c=float(np.median([v for v,_ in r]));o={'desde':a,'hasta':b,'corte':round(c,1)}

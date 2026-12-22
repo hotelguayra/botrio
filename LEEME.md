@@ -40,6 +40,11 @@ Con Concordia en 9,5 a 10,5 m, la mediana desde 2000 es 4,89 m y 2,68 m. El caud
 **Control de saltos imposibles:** se aparta la altura que cambia más que `SALTO_MAX` (en `bot.py`) y que la lectura siguiente no confirma.
 Si es la última, queda en espera. Las apartadas de los últimos 10 días se ven en el panel, en "Alturas".
 
+**Medidores aguas arriba (`modelo/entrenar_medidores.py`):** la ciudad a 4-7 días usa además la altura medida del Gualeguaychú en
+la Ruta 39 y la Ruta 130 (INA, desde 2001). En la prueba con años no vistos, con río alto el error bajó de 0,50 a 0,46 m a 4 días y de
+0,50 a 0,45 m a 5 días; a 7 días, apenas (0,54 a 0,52). A 1-3 días y en la Boca no hubo mejora clara y no se usa. Si falta alguno,
+vuelve al modelo de siempre. La Ruta 14 solo se muestra. Se corre después de `entrenar_libres.py`.
+
 ## Aprendizaje diario (`aprender.py`)
 - Compara cada predicción con el máximo medido ese día y corrige las siguientes con el error medio reciente, por lugar y por
   días de anticipación. Cerca del alerta (a menos de 1 m) la corrección nunca baja la predicción.

@@ -143,6 +143,29 @@ def leer_rio_arriba():
     return sal
 
 
+# El propio Gualeguaychú aguas arriba, de norte a sur. La Ruta 14 solo se muestra: tiene poca historia y con errores.
+MEDIDORES = {"rn130": ("Ruta 130", 36959), "rp39": ("Ruta 39", 36960), "rn14": ("Ruta 14", 43102)}
+
+
+def leer_medidores():
+    """Altura medida del río Gualeguaychú antes de la ciudad (INA, estaciones automáticas)."""
+    hoy, sal = ahora().date(), {}
+    q = urllib.parse.urlencode(dict(timestart=dia(hoy - timedelta(days=15)), timeend=dia(hoy + timedelta(days=1))))
+    for k, (nombre, n) in MEDIDORES.items():
+        try:
+            filas = json.loads(bajar(f"https://alerta.ina.gob.ar/a5/obs/puntual/series/{n}/observaciones?{q}"))
+        except Exception as e:                       # que falte uno no tapa a los otros
+            print(f"[medidores {k}] {type(e).__name__}: {e}", file=sys.stderr)
+            continue
+        obs = {datetime.fromisoformat(f["timestart"].replace("Z", "+00:00")).astimezone(TZ).strftime("%Y-%m-%dT%H:%M"):
+               float(f["valor"]) for f in filas if f.get("valor") is not None and -1 < float(f["valor"]) < 12}
+        if obs:
+            sal[k] = {"nombre": nombre, "obs": sorted(obs.items())}
+    if not sal:
+        raise ValueError("INA: sin medidores del Gualeguaychú")
+    return sal
+
+
 def alturas_guardadas():
     """Último recurso si no responden ni Prefectura ni el INA: las lecturas del historial, si tienen menos de 48 h."""
     con = sqlite3.connect(DATOS / "historial.sqlite")
@@ -280,6 +303,10 @@ GEO_URUGUAY = json.loads((BASE / "modelo" / "cuenca_uruguay.json").read_text(enc
 LIBRES = json.loads((BASE / "modelo" / "libres.json").read_text(encoding="utf8"))
 
 
+# Modelo de la ciudad a 4-7 días con los medidores de aguas arriba (modelo/entrenar_medidores.py)
+MED = json.loads((BASE / "modelo" / "medidores.json").read_text(encoding="utf8"))
+
+
 def leer_lluvia_uruguay():
     """Lluvia media por subcuenca del río Uruguay (INA): medida (estaciones interpoladas) y prevista (GFS).
     Cada valor es la lluvia de 24 h hasta las 9 del día que lleva."""
@@ -374,13 +401,16 @@ FUENTES = {"municipio": ("Municipalidad de Gualeguaychú: altura del río (ciuda
            "lluvia_uruguay": ("INA: lluvia por subcuenca del río Uruguay", leer_lluvia_uruguay, 48,
                               "https://alerta.ina.gob.ar/pub/mapa"),
            "arriba": ("INA: puertos del Uruguay aguas arriba", leer_rio_arriba, 48, "https://alerta.ina.gob.ar/pub/mapa"),
+           "medidores": ("INA: río Gualeguaychú aguas arriba (rutas 130, 39 y 14)", leer_medidores, 24,
+                         "https://alerta.ina.gob.ar/pub/mapa"),
            "viento_region": ("Open-Meteo: viento en la región", leer_viento_region, 18, "https://open-meteo.com/"),
            "suelo": ("Open-Meteo: humedad del suelo (ERA5 y ECMWF)", leer_suelo, 48, "https://open-meteo.com/")}
 
 
 # Mayor cambio creíble (m) entre lecturas separadas 12 a 24 h, según el historial desde 2000. Concordia y Santo Tomé
 # cambian más rápido (Salto Grande y crecidas de aguas arriba).
-SALTO_MAX = {"concordia": 4.5, "concepcion": 2., "ciudad": 2., "boca": 2., "stome": 4.5, "libres": 2.5, "caseros": 2.5}
+SALTO_MAX = {"concordia": 4.5, "concepcion": 2., "ciudad": 2., "boca": 2., "stome": 4.5, "libres": 2.5, "caseros": 2.5,
+             "rn130": 5.2, "rp39": 5.2, "rn14": 5.2}
 
 
 def filtrar_saltos(lugar, obs):
@@ -448,7 +478,7 @@ def recolectar():
         estado["prefectura"]["estado"] = "sin datos"
         p = datos["prefectura"] = None
     apartadas, desde = [], (ahora() - timedelta(days=10)).isoformat()
-    for grupo in (p, datos["arriba"]):
+    for grupo in (p, datos["arriba"], datos["medidores"]):
         for l, x in (grupo or {}).items():
             x["obs"], mal = filtrar_saltos(l, x["obs"])
             apartadas += [{"lugar": l, "t": t, "v": v, "motivo": m} for t, v, m in mal if t >= desde]
@@ -540,9 +570,21 @@ def predecir(datos, modelo, ajustes=None):
                 r(h - 1, h) / 50, r(h - 4, h - 2) / 50, r(-6, 0) / 50,
                 w("WP", h), w("WP", h - 1), w("SP", h), w("WB", h), w("WP", 0), w("SP", 0)]
 
-    def libres(lugar, h):
+    def medidores():
+        """Variables de Ruta 39 y Ruta 130, en el orden de modelo/entrenar_medidores.py. None si falta algún dato."""
+        s = {}
+        for k in ("rp39", "rn130"):
+            u = {t[:10]: x for t, x in ((datos.get("medidores") or {}).get(k) or {"obs": []})["obs"]}
+            s[k] = [next((u[D(n - j)] for j in range(3) if D(n - j) in u), None) for n in (0, -1, -3)]
+        a, b = s["rp39"], s["rn130"]
+        if None in a + b:
+            return None
+        c = max(0, a[0] - 4)
+        return [a[0], a[0] - a[1], a[0] - a[2], c, c * max(0, niv("boca", 0) - 1.5),
+                max(b[0], .5), b[0] - b[1], b[0] - b[2], max(0, b[0] - 2)]
+
+    def libres(lugar, h, M):
         """Ajuste por Paso de los Libres (5 a 7 días), con la altura del día anterior. Sin dato, no ajusta."""
-        M = LIBRES.get(f"{lugar}_{h}")
         u = {t[:10]: x for t, x in ((datos.get("arriba") or {}).get("libres") or {"obs": []})["obs"]}
         a = [next((u[D(n - j)] for j in range(4) if D(n - j) in u), None) for n in (-1, -2, -4)]
         if not M or None in a:
@@ -558,15 +600,20 @@ def predecir(datos, modelo, ajustes=None):
         ll = sum(sum(completar(pron["cuenca"], m, D(n)) for m in MODELOS) / len(MODELOS) for n in range(1, h + 1))
         return SUELO["factor_ciudad"].get(str(h), 1.) if ll >= SUELO["lluvia_mm"] else 1.
 
-    sal = {}
+    sal, med_x, con_med = {}, medidores(), []
     for lugar in ("ciudad", "boca"):
         al, fil = pna[lugar]["alerta"], []
         for h in range(1, 8):
-            M = modelo[f"{lugar}_{h}"]
-            res, extra, ajl = {}, False, libres(lugar, h)
+            k = f"{lugar}_{h}"
+            M, g, ML = modelo[k], [], LIBRES.get(k)
+            if med_x and k in MED:                   # con medidores; si faltan, el modelo de siempre
+                M, ML = MED[k], MED[k].get("libres")
+                g = [min(max(v, lo), hi) for v, lo, hi in zip(med_x, M["min"][-9:], M["max"][-9:])]
+                con_med.append(D(h))
+            res, extra, ajl = {}, False, libres(lugar, h, ML)
             for m in MODELOS:
                 for esc in ("control", "mediana", "p25", "p75"):
-                    x = variables(h, m, esc)
+                    x = variables(h, m, esc) + g
                     extra |= any(x[j] > M["max"][j] * 1.02 + .01 for j in (11, 15, 18, 19))
                     res[m, esc] = niv(lugar, 0) + ajl + M["ord"] + sum(
                         (a - b) / s * c for a, b, s, c in zip(x, M["media"], M["desvio"], M["coef"]))
@@ -589,7 +636,7 @@ def predecir(datos, modelo, ajustes=None):
                         glo["mediana" if n > 0 else "control"].get(D(n)) or glo["control"][D(n)]))
         except (KeyError, ValueError):
             continue                                 # el viento guarda pocos días hacia atrás
-    return {"base": dia(base), "dias": sal, "interpolados": interp, "factores": fac}
+    return {"base": dia(base), "dias": sal, "interpolados": interp, "factores": fac, "medidores": con_med}
 
 
 # ---------------------------------------------------------------- análisis
@@ -750,9 +797,9 @@ def guardar_alturas(con, datos):
     if datos["prefectura"]:
         con.executemany("insert or replace into alturas values(?,?,?)",
                         [(l, t, v) for l, x in datos["prefectura"].items() for t, v in x["obs"]])
-    if datos["arriba"]:                              # aguas arriba: para medir cuánto tarda cada crecida
+    for g in (datos["arriba"], datos["medidores"]):  # aguas arriba: para medir cuánto tarda cada crecida
         con.executemany("insert or replace into alturas values(?,?,?)",
-                        [(l, t, v) for l, x in datos["arriba"].items() for t, v in x["obs"]])
+                        [(l, t, v) for l, x in (g or {}).items() for t, v in x["obs"]])
     aprender.tablas(con)
     if datos["suelo"]:
         s, hoy = datos["suelo"], dia(ahora().date())
@@ -884,13 +931,13 @@ def main():
     ac, apr = aciertos(con), None
     if aj:
         try:
-            apr = aprender.resumen(con, modelo, hoy, aj)
+            apr = aprender.resumen(con, {**modelo, **MED}, hoy, aj)
             for f in apr["filas"]:
                 f["suelo"] = None if f["suelo"] is None else puesto_suelo("propia", f["suelo"])
         except Exception as e:
             print(f"[aprendizaje] {type(e).__name__}: {e}", file=sys.stderr)
     aviso = "omitido" if "--sin-avisos" in sys.argv else telegram(con, datos, pred, alerta, estado)
-    medidos = con.execute("select desde, hasta, fecha, altura, dias from traslados order by fecha desc limit 6").fetchall()
+    medidos = con.execute("select desde, hasta, fecha, altura, dias from traslados order by fecha desc limit 8").fetchall()
     con.close()
     txt = mensaje(datos, pred, alerta, estado)
     pna = datos["prefectura"]
@@ -902,7 +949,7 @@ def main():
     pron = datos["pronostico"]
     panel = {"generado": ahora().isoformat(timespec="minutes"), "alerta": alerta, "alturas": pna, "pred": pred,
              "lluvia": lluvia, "cuenca": {MODELOS[m]: v for m, v in pron["cuenca"].items()} if pron else None,
-             "glofas": datos["glofas"], "sud": sud, "salto": datos["salto"], "arriba": datos["arriba"], "apartadas": datos["apartadas"], "ina": datos["ina"], "fuentes": estado,
+             "glofas": datos["glofas"], "sud": sud, "salto": datos["salto"], "arriba": datos["arriba"], "medidores": datos["medidores"], "esc_med": MED["escala"], "apartadas": datos["apartadas"], "ina": datos["ina"], "fuentes": estado,
              "aciertos": ac, "aprendizaje": apr, "suelo": resumen_suelo(datos, pred),
              "tiempos": {"tramos": SUELO["tiempos"], "medidos": medidos}, "umbrales": CFG["umbrales"],
              "uruguay": {"geo": GEO_URUGUAY, "lluvia": datos["lluvia_uruguay"]},

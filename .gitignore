@@ -4,3 +4,4 @@ panel.html
 panel.tmp
 __pycache__/
 analisis evacuacion gualeguaychu.txt
+token*.txt
