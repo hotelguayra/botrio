@@ -62,6 +62,12 @@ vuelve al modelo de siempre. La Ruta 14 solo se muestra. Se corre después de `e
 - Guarda cuántos días tarda cada pico en pasar de un puerto al siguiente. Es informativo: no entra en la predicción.
 
 ## Qué muestra el panel
+Tiene tres pantallas, iguales en PC y celular (en el celular, con los botones de abajo):
+- **Ahora:** solo datos medidos, con la hora de cada lectura: alturas, lluvia caída y viento del aeropuerto de Gualeguaychú (METAR SAAG).
+  Lo único previsto es el aviso de arriba y el viento de los próximos días en la Boca, marcados "Previsto" y con borde punteado.
+- **Predicción:** alturas, lluvia, caudal, viento y sudestada de los próximos días.
+- **Más:** suelo, tiempos entre puertos, aprendizaje, confianza, fuentes y colores.
+
 - **Alturas de la ciudad y la Boca:** lectura horaria de la Municipalidad (gualeguaychu.gov.ar/alturadelrio, Puerto Local
   y Puerto Boca, últimos 3 días). Prefectura aporta el historial más largo, los niveles de alerta y evacuación y los puertos
   del río Uruguay (Concordia, Concepción). Si a algún puerto le faltan hasta 6 días de lecturas, se completan

@@ -37,6 +37,7 @@ ESTACIONES = [  # nombre en la red de Hidráulica, nombre a mostrar, lat, lon
 URL_PNA = "https://contenidosweb.prefecturanaval.gob.ar/alturas/"
 URL_MUNI = "https://gualeguaychu.gov.ar/alturadelrio"
 URL_DGH = "https://www.hidraulica.gob.ar/redPluviometrica.php"
+URL_METAR = "https://aviationweather.gov/api/data/metar?ids=SAAG&format=json&hours=30"
 URL_SG = "https://www.saltogrande.org/datos_horarios.php"
 URL_INA = "https://alerta.ina.gob.ar/a5/diario/pdf/reporte_diario_{}.pdf"
 
@@ -254,6 +255,21 @@ def leer_pronostico():
     return sal
 
 
+def leer_viento_obs():
+    """Viento medido en el aeropuerto de Gualeguaychú (SAAG), en km/h. De noche no siempre informa."""
+    sal = {}
+    for x in json.loads(bajar(URL_METAR)):
+        v, d, r = x.get("wspd"), x.get("wdir"), x.get("wgst")
+        if not isinstance(v, (int, float)) or not 0 <= v < 120:
+            continue
+        t = datetime.fromisoformat(x["reportTime"].replace("Z", "+00:00")).astimezone(TZ).strftime("%Y-%m-%dT%H:%M")
+        sal[t] = {"t": t, "vel": round(v * 1.852, 1), "raf": round(r * 1.852, 1) if isinstance(r, (int, float)) else None,
+                  "dir": d if isinstance(d, (int, float)) else None}       # "VRB": dirección variable
+    if not sal:
+        raise ValueError("sin viento medido")
+    return [sal[t] for t in sorted(sal)]
+
+
 def leer_glofas():
     v = ["river_discharge", "river_discharge_median", "river_discharge_p25", "river_discharge_p75"]
     d = json.loads(bajar("https://flood-api.open-meteo.com/v1/flood?latitude=-33.01&longitude=-58.52&daily="
@@ -404,6 +420,8 @@ FUENTES = {"municipio": ("Municipalidad de Gualeguaychú: altura del río (ciuda
            "medidores": ("INA: río Gualeguaychú aguas arriba (rutas 130, 39 y 14)", leer_medidores, 24,
                          "https://alerta.ina.gob.ar/pub/mapa"),
            "viento_region": ("Open-Meteo: viento en la región", leer_viento_region, 18, "https://open-meteo.com/"),
+           "viento_obs": ("Aeropuerto de Gualeguaychú: viento medido", leer_viento_obs, 12,
+                          "https://aviationweather.gov/data/metar/?ids=SAAG"),
            "suelo": ("Open-Meteo: humedad del suelo (ERA5 y ECMWF)", leer_suelo, 48, "https://open-meteo.com/")}
 
 
@@ -953,7 +971,7 @@ def main():
              "aciertos": ac, "aprendizaje": apr, "suelo": resumen_suelo(datos, pred),
              "tiempos": {"tramos": SUELO["tiempos"], "medidos": medidos}, "umbrales": CFG["umbrales"],
              "uruguay": {"geo": GEO_URUGUAY, "lluvia": datos["lluvia_uruguay"]},
-             "viento_region": datos["viento_region"], "viento_hora": viento_horario(pron),
+             "viento_region": datos["viento_region"], "viento_obs": datos["viento_obs"], "viento_hora": viento_horario(pron),
              "rios": json.loads((BASE / "modelo" / "rios.json").read_text())}
     js = json.dumps(panel, ensure_ascii=False).replace("<", "\\u003c")
     tmp = BASE / "panel.tmp"
