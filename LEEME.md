@@ -1,12 +1,9 @@
 # Bot de crecidas: Gualeguaychú y Boca
 
-- **Ver el panel:** abrir `panel.html`. Se recarga solo cada 15 minutos.
-- **Actualizar ahora:** doble clic en `Actualizar y abrir panel.bat`.
-- **Automático:** la tarea de Windows "Bot Rio Gualeguaychu" corre a la 1, 7, 13 y 19 h, con la PC prendida y la sesión iniciada.
-  Si la PC estaba apagada, corre al volver. El resultado queda en `datos/ultima_corrida.log`.
-- **Quitar la tarea:** en PowerShell, `Unregister-ScheduledTask "Bot Rio Gualeguaychu"`.
-
-- **Online:** https://hotelguayra.github.io/botrio/ se actualiza cada 3 horas con GitHub Actions, aunque la PC esté apagada.
+- **Ver el panel:** https://hotelguayra.github.io/botrio/ (o doble clic en `Abrir panel.bat`). Se recarga solo cada 15 minutos.
+- **Automático:** corre en GitHub Actions cada 3 horas, aunque la PC esté apagada. El historial está en la rama `datos`.
+- **Actualizar ahora:** en GitHub, Actions > Panel de crecidas > Run workflow.
+- **Tarea de Windows:** desactivada el 22/12/2026. Para volver a usar la PC: `Enable-ScheduledTask "Bot Rio Gualeguaychu"`.
   Prefectura no responde fuera de Argentina: ahí las alturas de Concordia, Concepción y la Boca salen del INA (una por día)
   y los niveles de alerta son los fijos de `NIVELES_PNA`, en `bot.py`.
 
@@ -41,7 +38,7 @@ se corre desde `modelo/datos_entrenamiento`, donde están los datos históricos.
   sin perder detección de crecidas. Se repite con `modelo/validar_aprendizaje.py`.
 - Guarda lluvia, viento, caudal y descarga de Salto Grande para explicar cada error. No reajusta solo el peso de cada factor:
   en la simulación eso empeoraba las crecidas. Sumar la descarga de Salto Grande tampoco mejoró (ya está la altura de Concordia).
-- La PC y la versión online aprenden por separado, cada una con su historial.
+- Aprende solo la versión online, con el historial unificado (el de la PC se sumó el 22/12/2026).
 
 ## Qué muestra el panel
 - **Alturas de la ciudad y la Boca:** lectura horaria de la Municipalidad (gualeguaychu.gov.ar/alturadelrio, Puerto Local
