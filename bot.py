@@ -12,6 +12,7 @@ BASE = Path(__file__).resolve().parent
 DATOS = BASE / "datos"
 CACHE = DATOS / "cache"
 import aprender
+from modelo import tiempos
 
 TZ = timezone(timedelta(hours=-3))
 CFG = json.loads((BASE / "config.json").read_text(encoding="utf8"))
@@ -313,6 +314,56 @@ def leer_viento_region():
                        for p, x in zip(pts, r)]}
 
 
+SUELO = json.loads((BASE / "modelo" / "suelo.json").read_text(encoding="utf8"))
+# Mismos puntos que modelo/datos_entrenamiento/suelo.json
+PUNTOS_SUELO = {"propia": [(-32.2, -58.5), (-32.5, -58.7), (-32.8, -58.6), (-32.6, -58.9)],
+                "uruguay": [(-27.3, -52.5), (-28.2, -54.5), (-29.0, -56.0), (-29.9, -56.8)]}
+
+
+def leer_suelo():
+    """Humedad del suelo (m³/m³, 0 a 100 cm) por cuenca: estimada hasta ayer y prevista (ECMWF) desde hoy.
+    Lo previsto se corre para empalmar con lo estimado, que es la serie con la que se midieron los umbrales."""
+    pts, hoy = PUNTOS_SUELO["propia"] + PUNTOS_SUELO["uruguay"], ahora().date()
+    q = dict(latitude=",".join(str(p[0]) for p in pts), longitude=",".join(str(p[1]) for p in pts),
+             timezone="America/Argentina/Buenos_Aires")
+    est = json.loads(bajar("https://archive-api.open-meteo.com/v1/archive?" + urllib.parse.urlencode(dict(
+        q, start_date=dia(hoy - timedelta(days=15)), end_date=dia(hoy - timedelta(days=1)),
+        daily="soil_moisture_0_to_100cm_mean"), safe=",/")))
+    capas = {"soil_moisture_0_to_7cm": .07, "soil_moisture_7_to_28cm": .21, "soil_moisture_28_to_100cm": .72}
+    pro = json.loads(bajar("https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode(dict(
+        q, hourly=",".join(capas), models="ecmwf_ifs025", past_days=5, forecast_days=8), safe=",/")))
+    series = []
+    for a, b in zip(est, pro):
+        s = {d: v for d, v in zip(a["daily"]["time"], a["daily"]["soil_moisture_0_to_100cm_mean"]) if v is not None}
+        g = defaultdict(list)
+        for i, t in enumerate(b["hourly"]["time"]):
+            v = [b["hourly"][c][i] for c in capas]
+            if None not in v:
+                g[t[:10]].append(sum(x * p for x, p in zip(v, capas.values())))
+        p = {d: sum(v) / len(v) for d, v in g.items() if len(v) >= 12}
+        u = max(d for d in s if d in p)              # último día en las dos series
+        s.update({d: s[u] + v - p[u] for d, v in p.items() if d > u})
+        series.append(s)
+    sal = {"hasta": dia(hoy - timedelta(days=1))}
+    for n, k in enumerate(PUNTOS_SUELO):
+        z = series[4 * n:4 * n + 4]
+        sal[k] = {d: round(sum(x[d] for x in z) / 4, 4) for d in sorted(z[0]) if all(d in x for x in z)}
+        if dia(hoy) not in sal[k]:
+            raise ValueError(f"suelo: sin dato de hoy ({k})")
+    return sal
+
+
+def puesto_suelo(zona, v):
+    """Porcentaje de los días desde 2000 con el suelo más seco que v."""
+    q = SUELO["percentiles"][zona]
+    if v <= q[0]:
+        return 0
+    for i in range(20):
+        if v <= q[i + 1]:
+            return round(5 * (i + (v - q[i]) / ((q[i + 1] - q[i]) or 1)))
+    return 100
+
+
 FUENTES = {"municipio": ("Municipalidad de Gualeguaychú: altura del río (ciudad y Boca)", leer_municipio, 18, URL_MUNI),
            "prefectura": ("Prefectura Naval: alturas, historial y niveles de alerta", leer_prefectura, 18, URL_PNA),
            "lluvia": ("Hidráulica de Entre Ríos: lluvia medida", leer_lluvia_obs, 48, URL_DGH),
@@ -323,7 +374,8 @@ FUENTES = {"municipio": ("Municipalidad de Gualeguaychú: altura del río (ciuda
            "lluvia_uruguay": ("INA: lluvia por subcuenca del río Uruguay", leer_lluvia_uruguay, 48,
                               "https://alerta.ina.gob.ar/pub/mapa"),
            "arriba": ("INA: puertos del Uruguay aguas arriba", leer_rio_arriba, 48, "https://alerta.ina.gob.ar/pub/mapa"),
-           "viento_region": ("Open-Meteo: viento en la región", leer_viento_region, 18, "https://open-meteo.com/")}
+           "viento_region": ("Open-Meteo: viento en la región", leer_viento_region, 18, "https://open-meteo.com/"),
+           "suelo": ("Open-Meteo: humedad del suelo (ERA5 y ECMWF)", leer_suelo, 48, "https://open-meteo.com/")}
 
 
 # Mayor cambio creíble (m) entre lecturas separadas 12 a 24 h, según el historial desde 2000. Concordia y Santo Tomé
@@ -498,6 +550,14 @@ def predecir(datos, modelo, ajustes=None):
         x = [min(max(v, lo), hi) for v, lo, hi in zip((a[0], a[0] - a[1], a[0] - a[2]), M["min"], M["max"])]
         return M["ord"] + sum((v - m) / s * c for v, m, s, c in zip(x, M["media"], M["desvio"], M["coef"]))
 
+    def ancho(lugar, h):
+        """Con suelo mojado y lluvia fuerte la ciudad falla más: rango más amplio (modelo/medir_suelo.py). Sin dato, 1."""
+        s = ((datos.get("suelo") or {}).get("propia") or {}).get(D(0))
+        if lugar != "ciudad" or s is None or s < SUELO["umbral_mojado"]:
+            return 1.
+        ll = sum(sum(completar(pron["cuenca"], m, D(n)) for m in MODELOS) / len(MODELOS) for n in range(1, h + 1))
+        return SUELO["factor_ciudad"].get(str(h), 1.) if ll >= SUELO["lluvia_mm"] else 1.
+
     sal = {}
     for lugar in ("ciudad", "boca"):
         al, fil = pna[lugar]["alerta"], []
@@ -514,9 +574,9 @@ def predecir(datos, modelo, ajustes=None):
             crudo, c = cen, aprender.corregir(ajustes[lugar][h], cen, al) if ajustes else 0
             res, cen = {k: p + c for k, p in res.items()}, cen + c      # lo aprendido de los errores recientes
             err = lambda p: M["err"]["bajo" if p < al - 1 else "medio" if p < al - .4 else "alto"]["q"]
-            lo, hi = min(res.values()), max(res.values())
-            fil.append({"fecha": D(h), "central": round(cen, 2), "min": round(lo + err(lo)[1], 2),
-                        "max": round(hi + err(hi)[5], 2), "mae": M["mae"], "extrapola": extra,
+            lo, hi, f = min(res.values()), max(res.values()), ancho(lugar, h)
+            fil.append({"fecha": D(h), "central": round(cen, 2), "min": round(lo + f * err(lo)[1], 2),
+                        "max": round(hi + f * err(hi)[5], 2), "ancho": f, "mae": M["mae"], "extrapola": extra,
                         "modelo": round(crudo, 2), "ajuste": round(c, 2),
                         "chance": round(sum(chance(err(p), al - p) for p in res.values()) / len(res), 2)})
         sal[lugar] = fil
@@ -690,7 +750,19 @@ def guardar_alturas(con, datos):
     if datos["prefectura"]:
         con.executemany("insert or replace into alturas values(?,?,?)",
                         [(l, t, v) for l, x in datos["prefectura"].items() for t, v in x["obs"]])
+    if datos["arriba"]:                              # aguas arriba: para medir cuánto tarda cada crecida
+        con.executemany("insert or replace into alturas values(?,?,?)",
+                        [(l, t, v) for l, x in datos["arriba"].items() for t, v in x["obs"]])
     aprender.tablas(con)
+    if datos["suelo"]:
+        s, hoy = datos["suelo"], dia(ahora().date())
+        con.executemany("insert or replace into suelo values(?,?,?,?)",
+                        [(hoy, d, v, s["uruguay"].get(d)) for d, v in s["propia"].items()])
+    series = defaultdict(dict)
+    for l, d, v in con.execute("select lugar, substr(t,1,10), v from alturas order by t"):
+        series[l][d] = v                             # última lectura de cada día
+    con.executemany("insert or replace into traslados values(?,?,?,?,?)", tiempos.traslados(series))
+    con.commit()
 
 
 def guardar(con, datos, pred, alerta):
@@ -781,6 +853,15 @@ def viento_horario(pron):
                                               for lug, p in (("boca", 0), ("plata", 1))} for m, nom in MODELOS.items()}}
 
 
+def resumen_suelo(datos, pred):
+    """Suelo de cada cuenca, con su puesto en el historial, para el panel."""
+    s = datos["suelo"]
+    if not s:
+        return None
+    return {"hasta": s["hasta"], "ampliado": [p["fecha"] for p in pred["dias"]["ciudad"] if p["ancho"] > 1] if pred else [],
+            **{k: {d: puesto_suelo(k, v) for d, v in s[k].items()} for k in PUNTOS_SUELO}}
+
+
 def main():
     datos, estado = recolectar()
     modelo = json.loads((BASE / "modelo" / "modelo.json").read_text())
@@ -804,9 +885,12 @@ def main():
     if aj:
         try:
             apr = aprender.resumen(con, modelo, hoy, aj)
+            for f in apr["filas"]:
+                f["suelo"] = None if f["suelo"] is None else puesto_suelo("propia", f["suelo"])
         except Exception as e:
             print(f"[aprendizaje] {type(e).__name__}: {e}", file=sys.stderr)
     aviso = "omitido" if "--sin-avisos" in sys.argv else telegram(con, datos, pred, alerta, estado)
+    medidos = con.execute("select desde, hasta, fecha, altura, dias from traslados order by fecha desc limit 6").fetchall()
     con.close()
     txt = mensaje(datos, pred, alerta, estado)
     pna = datos["prefectura"]
@@ -819,7 +903,8 @@ def main():
     panel = {"generado": ahora().isoformat(timespec="minutes"), "alerta": alerta, "alturas": pna, "pred": pred,
              "lluvia": lluvia, "cuenca": {MODELOS[m]: v for m, v in pron["cuenca"].items()} if pron else None,
              "glofas": datos["glofas"], "sud": sud, "salto": datos["salto"], "arriba": datos["arriba"], "apartadas": datos["apartadas"], "ina": datos["ina"], "fuentes": estado,
-             "aciertos": ac, "aprendizaje": apr, "umbrales": CFG["umbrales"],
+             "aciertos": ac, "aprendizaje": apr, "suelo": resumen_suelo(datos, pred),
+             "tiempos": {"tramos": SUELO["tiempos"], "medidos": medidos}, "umbrales": CFG["umbrales"],
              "uruguay": {"geo": GEO_URUGUAY, "lluvia": datos["lluvia_uruguay"]},
              "viento_region": datos["viento_region"], "viento_hora": viento_horario(pron),
              "rios": json.loads((BASE / "modelo" / "rios.json").read_text())}

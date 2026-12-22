@@ -16,7 +16,9 @@ ARRANQUE = Path(__file__).resolve().parent / "modelo" / "arranque.json"
 def tablas(con):
     con.executescript("""
       create table if not exists factores(base, fecha, lluvia, wp, sp, wb, caudal, primary key(base,fecha));
-      create table if not exists salto(t primary key, total, turbinado, vertido, cota);""")
+      create table if not exists salto(t primary key, total, turbinado, vertido, cota);
+      create table if not exists suelo(base, fecha, propia, uruguay, primary key(base,fecha));
+      create table if not exists traslados(desde, hasta, fecha, altura, dias, primary key(desde,hasta,fecha));""")
     if "modelo" not in [c[1] for c in con.execute("pragma table_info(predicciones)")]:
         con.execute("alter table predicciones add column modelo")      # predicción antes de corregir
     con.commit()
@@ -104,6 +106,12 @@ def cambio_salto(con, x):
     return [round(a), round(b)] if a and b else None
 
 
+def suelo_al_emitir(con, x):
+    """Humedad del suelo de la cuenca propia el día de la predicción (el valor más nuevo guardado para ese día)."""
+    r = con.execute("select propia from suelo where fecha=? order by base desc limit 1", (x["base"],)).fetchone()
+    return r[0] if r else None
+
+
 def resumen(con, modelo, hoy, aj):
     """Lo que muestra el panel."""
     ver = verificadas(con, hoy)
@@ -114,7 +122,7 @@ def resumen(con, modelo, hoy, aj):
             c = [x for x in ver if x["fecha"] == d and x["lugar"] == l]
             for x in ([min(c, key=lambda x: x["h"])] if c else []) + [y for y in c if y["h"] == 3 and min(z["h"] for z in c) != 3]:
                 filas.append({**x, "error": round(x["real"] - x["central"], 2), "causas": explicar(con, modelo, x),
-                              "salto": cambio_salto(con, x)})
+                              "salto": cambio_salto(con, x), "suelo": suelo_al_emitir(con, x)})
     m = lambda s: round(sum(s) / len(s), 2) if s else None
     return {"filas": filas, "casos": len(ver),
             "ajuste": {l: [round(aj[l][h], 2) for h in range(1, 8)] for l in LUGARES},

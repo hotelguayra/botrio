@@ -82,7 +82,7 @@ a{color:var(--link)}summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <header><div class="hd"><div class="t" id="ht">Río Gualeguaychú</div><nav>
-<a href="#ahora">Ahora</a><a href="#alturas">Alturas</a><a href="#lluvia-gchu">Lluvia cuenca propia</a><a href="#lluvia-uruguay">Lluvia río Uruguay</a><a href="#vientos">Vientos</a><a href="#uruguay">Río Uruguay</a><a href="#fuentes">Fuentes</a></nav></div></header>
+<a href="#ahora">Ahora</a><a href="#alturas">Alturas</a><a href="#lluvia-gchu">Lluvia cuenca propia</a><a href="#lluvia-uruguay">Lluvia río Uruguay</a><a href="#vientos">Vientos</a><a href="#suelo">Suelo</a><a href="#uruguay">Río Uruguay</a><a href="#fuentes">Fuentes</a></nav></div></header>
 <main id="m"></main>
 <div id="tip" role="status"></div>
 <script>
@@ -106,6 +106,7 @@ const ESC={  // límites inferiores de amarillo, naranja, rojo y violeta
   viento:[28,39,48,57],                    // km/h; en nudos 15, 21, 26, 31 (como Windguru)
   lluvia24:[1,41,81,151],                  // mm en un día: como Hidráulica (0, 1-40, 41-80, más de 80)
   lluvia3:[5,61,121,201],lluvia7:[10,81,151,251],
+  suelo:[33,67,90,97],                     // % de los días desde 2000 con el suelo más seco
   caudal:[D.umbrales.caudal_amarillo,D.umbrales.caudal_naranja,1000,1500],
   altura:l=>{const a=D.alturas[l];return [a.alerta-1,a.alerta-.5,a.alerta,a.evacuacion]},
 };
@@ -194,6 +195,7 @@ H.push(`<div class="card"><h3>Referencia de colores</h3><p class="sub">La misma 
 <tr><td>Lluvia en 3 días (mm)</td>${fx(ESC.lluvia3).map(x=>`<td>${x}</td>`).join("")}</tr>
 <tr><td>Lluvia en 7 días (mm)</td>${fx(ESC.lluvia7).map(x=>`<td>${x}</td>`).join("")}</tr>
 ${D.alturas?["ciudad","boca"].map(l=>`<tr><td>Altura ${l=="ciudad"?"Gualeguaychú":"Boca"} (m)</td>${fa(ESC.altura(l)).map(x=>`<td>${x}</td>`).join("")}</tr>`).join(""):""}
+<tr><td>Suelo (puesto desde 2000, %)</td>${fx(ESC.suelo).map(x=>`<td>${x}</td>`).join("")}</tr>
 <tr><td>Caudal previsto (m³/s)</td>${fx(ESC.caudal).map(x=>`<td>${x}</td>`).join("")}</tr>
 <tr><td>Vigilancia</td><td>Verde</td><td>Amarillo</td><td>Naranja</td><td>Rojo</td><td>–</td></tr></tbody></table></div>
 <p class="sub">En altura, rojo es llegar al alerta y violeta, a la evacuación. Los umbrales de viento son km/h convertidos de los nudos de Windguru (15, 21, 26 y 31 nudos), aproximados.</p></details></div>`);
@@ -377,6 +379,19 @@ H.push(`<div class="grid g23">`);
 if(VR&&G)H.push(`<div class="card"><h3>Viento en la región</h3><div class="seg" role="group" aria-label="Día">${VR.fechas.map((f,i)=>i?`<button data-vdia="${i}" aria-pressed="${i==ST.vdia}">${i==1?"Hoy":ds(f)}</button>`:"").join("")}</div><div id="vmapa">${vientoMapa()}</div></div>`);
 H.push(`<div class="card"><h3>Windguru: Boca del Gualeguaychú</h3><p class="sub">Pronóstico del spot 70821, el que se usa para ver la sudestada en la Boca.</p><div class="wg" id="wg"></div><p style="margin-top:8px"><a href="https://www.windguru.cz/70821" target="_blank" rel="noopener">Abrir en Windguru ↗</a></p><p class="sub">Si el cuadro no aparece, es porque Windguru no cargó (sin internet o bloqueado): usá el enlace.</p></div></div></section>`);
 
+// ================================================================ SUELO Y TIEMPOS
+const SUE=["Seco","Normal","Mojado","Muy mojado","Saturado"],schip=v=>chip(v,ESC.suelo,SUE[lvl(v,ESC.suelo)]);
+H.push('<section class="sec" id="suelo"><h2>Suelo y velocidad del agua</h2><div class="grid"><div class="card"><h3>Cómo está el suelo</h3>');
+if(D.suelo){const Z=D.suelo,f=Object.keys(Z.propia).filter(d=>d>=dmas(hoy,-3)&&d<=dmas(hoy,7));
+  H.push(`<p>Un suelo seco chupa más agua; uno mojado manda mucha más al río.</p><div class="tw"><table class="t"><thead><tr><th>Día</th><th>Gualeguaychú</th><th>Uruguay</th></tr></thead><tbody>${f.map(d=>`<tr><td>${d==hoy?"<b>hoy</b>":ds(d)}</td>${["propia","uruguay"].map(k=>`<td>${schip(Z[k][d])} <span class="sub">${Z[k][d]==null?"":Z[k][d]+"%"}</span></td>`).join("")}</tr>`).join("")}</tbody></table></div>
+  <p class="sub">El porcentaje dice cuántos días desde 2000 tuvieron el suelo más seco. Estimado por modelos hasta el ${fd(Z.hasta)}, previsto después, en 4 puntos de cada cuenca (la del Uruguay, alta y media): no es una medición de campo.</p>
+  <p>${Z.ampliado.length?`<b>El bot amplió el rango de la ciudad</b> para ${Z.ampliado.map(fd).join(", ")}: con suelo mojado y lluvia fuerte se equivoca más.`:"Hoy el suelo no cambia el rango de la ciudad. Se amplía cuando está mojado y se esperan 40 mm o más."}</p>`);
+}else H.push("<p>Sin datos del suelo por ahora.</p>");
+const TN={libres:"Paso de los Libres",concordia:"Concordia",concepcion:"Concepción",boca:"la Boca"},dd=x=>x==1?"1 día":x==0?"el mismo día":x+" días",rq=q=>`${dd(q[1])}<div class="sub">${q[0]==q[2]?"casi siempre":q[0]+" a "+q[2]}</div>`;
+H.push(`</div><div class="card"><h3>Cuánto tarda en llegar el agua</h3><p>Días entre el pico de un puerto y el del siguiente, en crecidas bajas y altas desde 2000.</p><div class="tw"><table class="t"><thead><tr><th>Tramo</th><th>Bajas</th><th>Altas</th></tr></thead><tbody>${D.tiempos.tramos.map(t=>`<tr><td>${TN[t.desde]} a ${TN[t.hasta]}<div class="sub">alta: ${n(t.corte,1)} m o más</div></td><td>${rq(t.bajas.q)}</td><td>${rq(t.altas.q)}</td></tr>`).join("")}</tbody></table></div>
+<p class="sub">Abajo de cada valor, lo que tardó la mitad de las veces. Entre Paso de los Libres y Concordia está Salto Grande, que retiene o larga agua y cambia los tiempos.</p>
+<h4 style="margin:12px 0 4px">Últimas crecidas medidas por el bot</h4>${D.tiempos.medidos.length?`<ul>${D.tiempos.medidos.map(m=>`<li>${TN[m[0]]}, pico de ${n(m[3])} m el ${fd(m[2])}: ${m[4]==0?"llegó el mismo día":"tardó "+dd(m[4])+" en llegar"} a ${TN[m[1]]}.</li>`).join("")}</ul>`:"<p>Todavía ninguna. Un pico se confirma 4 días después.</p>"}</div></div></section>`);
+
 // ================================================================ RÍO URUGUAY
 H.push('<section class="sec" id="uruguay"><h2>Río Uruguay</h2><div class="grid"><div class="card"><h3>Puertos</h3>');
 if(D.alturas)H.push(`<div class="tw"><table class="t"><thead><tr><th>Puerto</th><th>Altura</th><th>24 h</th><th>48 h</th><th>Alerta</th></tr></thead><tbody>${["concordia","concepcion","boca"].map(l=>{const a=D.alturas[l],u=a.obs.at(-1)[1];return `<tr><td>${NOM[l]}</td><td>${chip(u,[a.alerta-1,a.alerta-.5,a.alerta,a.evacuacion],n(u))}</td><td>${sg(a.v24)}</td><td>${sg(a.v48)}</td><td>${n(a.alerta)}</td></tr>`}).join("")}</tbody></table></div>`);
@@ -400,6 +415,7 @@ H.push(`<section class="sec" id="fuentes"><h2>Confianza y fuentes</h2><div class
 if(D.aprendizaje){const A=D.aprendizaje,cm=x=>(x>0?"+":x<0?"−":"")+Math.abs(Math.round(x*100))+" cm";
   const porque=f=>{const c=f.causas,s=[];if(c){const t=Object.entries({"la lluvia":c.lluvia,"el viento":c.viento,"el caudal previsto":c.caudal,"otras causas":c.resto}).filter(x=>Math.abs(x[1])>=.03).sort((x,y)=>Math.abs(y[1])-Math.abs(x[1]));
       s.push(t.length?t.map(x=>`${x[0]} ${cm(x[1])}`).join(", "):"diferencias mínimas")}else s.push("sin factores guardados para ese día");
+    if(f.suelo!=null)s.push(`Suelo ${SUE[lvl(f.suelo,ESC.suelo)].toLowerCase()} al predecir`);
     if(f.salto&&Math.abs(f.salto[1]-f.salto[0])>=1000)s.push(`Salto Grande pasó de ${n(f.salto[0],0)} a ${n(f.salto[1],0)} m³/s`);return s.join(". ")};
   H.push(`<div class="card" id="aprendizaje"><h3>Cómo aprende de sus errores</h3><p>Cada día compara lo que había previsto con la altura que se midió y corrige las predicciones siguientes. Los días recientes pesan más. Con el río cerca del alerta, la corrección puede subir la predicción pero nunca bajarla.</p>
   <h4 style="margin:12px 0 4px">Corrección aprendida hasta hoy</h4><div class="tw"><table class="t"><thead><tr><th>Días antes</th>${[1,2,3,4,5,6,7].map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${["ciudad","boca"].map(l=>`<tr><td>${l=="ciudad"?"Ciudad":"Boca"}</td>${A.ajuste[l].map(x=>`<td>${cm(x)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>

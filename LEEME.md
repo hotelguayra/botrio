@@ -49,6 +49,13 @@ Si es la última, queda en espera. Las apartadas de los últimos 10 días se ven
   en la simulación eso empeoraba las crecidas. Sumar la descarga de Salto Grande tampoco mejoró (ya está la altura de Concordia).
 - Aprende solo la versión online, con el historial unificado (el de la PC se sumó el 22/12/2026).
 
+## Suelo y tiempos entre puertos (`modelo/medir_suelo.py`, `modelo/tiempos.py`)
+- Guarda cada día la humedad del suelo de las dos cuencas (Open-Meteo) y la muestra al explicar cada error.
+- Con suelo mojado (tercio más húmedo desde 2000) y 40 mm o más previstos, amplía el rango de la ciudad de 2 a 7 días. Probado en
+  años no usados para calcularlo: el rango acertaba cerca de 2 de cada 3 veces y pasó a casi 8 de cada 10. A 1 día no mejoró y en la Boca fue dispar.
+- No corrige la altura con la humedad: se probó y empeoraba con el río alto.
+- Guarda cuántos días tarda cada pico en pasar de un puerto al siguiente. Es informativo: no entra en la predicción.
+
 ## Qué muestra el panel
 - **Alturas de la ciudad y la Boca:** lectura horaria de la Municipalidad (gualeguaychu.gov.ar/alturadelrio, Puerto Local
   y Puerto Boca, últimos 3 días). Prefectura aporta el historial más largo, los niveles de alerta y evacuación y los puertos
