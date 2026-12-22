@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 20
     environment:
       name: github-pages
-      url: ${{ steps.pub.outputs.page_url }}
+      url: ${{ steps.pub.outputs.page_url || steps.pub2.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -50,4 +50,11 @@ jobs:
         with:
           path: sitio
       - id: pub
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - name: Esperar si falló la publicación     # a veces GitHub todavía no encuentra lo recién subido
+        if: steps.pub.outcome == 'failure'
+        run: sleep 30
+      - id: pub2
+        if: steps.pub.outcome == 'failure'
         uses: actions/deploy-pages@v4
