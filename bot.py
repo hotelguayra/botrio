@@ -3,8 +3,9 @@ Uso:  python bot.py                actualiza datos, predicción, panel.html y av
       python bot.py --sin-avisos   igual, sin mandar Telegram
 Solo usa la biblioteca estándar de Python."""
 import html, json, math, os, re, shutil, sqlite3, subprocess, sys, tempfile, time
-import urllib.parse, urllib.request
+import unicodedata, urllib.parse, urllib.request
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone, date
 from pathlib import Path
 
@@ -39,6 +40,8 @@ URL_MUNI = "https://gualeguaychu.gov.ar/alturadelrio"
 URL_DGH = "https://www.hidraulica.gob.ar/redPluviometrica.php"
 URL_METAR = "https://aviationweather.gov/api/data/metar?ids=SAAG&format=json&hours=30"
 URL_SG = "https://www.saltogrande.org/datos_horarios.php"
+URL_COM = "https://www.saltogrande.org/docs/hidrologia/Comunicado.pdf"
+URL_SMN = "https://ssl.smn.gob.ar/CAP/AR.php"
 URL_INA = "https://alerta.ina.gob.ar/a5/diario/pdf/reporte_diario_{}.pdf"
 
 
@@ -290,6 +293,98 @@ def leer_salto_grande():
     return r
 
 
+def texto_pdf(b):
+    exe = shutil.which("pdftotext") or r"C:\Program Files\Git\mingw64\bin\pdftotext.exe"
+    if not os.path.exists(exe):
+        return ""
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "r.pdf"
+        p.write_bytes(b)
+        return subprocess.run([exe, "-layout", "-enc", "UTF-8", str(p), "-"], capture_output=True,
+                              timeout=60).stdout.decode("utf8", "replace").replace("\r", "")
+
+
+def leer_comunicado():
+    """Comunicado diario de Salto Grande: cuánta agua piensan largar y hasta dónde puede llegar Concordia."""
+    t = re.sub(r"\s+", " ", texto_pdf(bajar(URL_COM, binario=True)))
+    f = re.search(r"COMUNICADO FECHA: (\d\d)/(\d\d)/(\d{4})", t)
+    par = re.search(r"(Hasta la hora .*?)(?: Vertedero| ESTE COMUNICADO)", t)
+    if not f or not par:
+        raise ValueError("Salto Grande: comunicado con otro formato")
+    fecha = date(int(f[3]), int(f[2]), int(f[1]))
+    if (ahora().date() - fecha).days > 2:
+        raise ValueError(f"Salto Grande: comunicado viejo ({fecha})")
+    par, g = par[1], lambda p: (lambda m: numero(m[1]) if m else None)(re.search(p, t))
+    q = re.search(r"evacuado (.*?) ?m³/s", par)
+    q = sorted(numero(x) for x in re.findall(r"\d[\d.]*\d", q[1])) if q else []
+    c = re.search(r"Concordia y Salto no superar\S+ los valores de (\d+,\d+) y (\d+,\d+)", par)
+    h = re.search(r"Hasta la hora (\d\d:\d\d) de (mañana|hoy)", par)
+    hasta = f"{fecha + timedelta(days=h[2] == 'mañana')}T{h[1]}" if h else None
+    return {"fecha": dia(fecha), "hasta": hasta, "texto": par, "caudal": [q[0], q[-1]] if q else None,
+            "concordia": numero(c[1]) if c else None, "aporte": g(r"Aporte \S+ 24hs \(m³/s\) ([\d.,]+)"),
+            "embalse": g(r"embalse tender\S+ a (\d+,\d+)")}
+
+
+def comunicado_vigente(datos):
+    c = datos.get("comunicado")
+    return c if c and c["hasta"] and c["hasta"] >= ahora().isoformat() else None
+
+
+def en_poligono(la, lo, pol):
+    d = False
+    for (a, b), (c, e) in zip(pol, pol[1:] + pol[:1]):
+        if (a > la) != (c > la) and lo < (e - b) * (la - a) / (c - a) + b:
+            d = not d
+    return d
+
+
+# Departamentos de la cuenca, como los nombra el SMN en los avisos a muy corto plazo (sin tildes ni mayúsculas)
+DEPTOS = {"ciudad": r"\bgualeguaychu\b", "cuenca": r"\b(colon|concepcion del ur\w*|villaguay|tala|san salvador)\b"}
+COLOR_SMN = {"Moderate": "amarillo", "Severe": "naranja", "Extreme": "rojo"}
+
+
+def leer_smn():
+    """Alertas del SMN que alcanzan a la ciudad o a la cuenca. No cambian la predicción: se muestran como aviso oficial."""
+    items = [{k: (lambda m: html.unescape(m[1]).strip() if m else "")(re.search(rf"<{k}>(.*?)</{k}>", x, re.S))
+              for k in ("title", "link", "description")} for x in re.findall(r"<item>(.*?)</item>", pag_smn(), re.S)]
+    lugares = {"ciudad": [(-33.01, -58.51)], "cuenca": PUNTOS_LLUVIA}
+    sal = {}
+    for x in items:                                  # avisos a muy corto plazo: por departamento
+        if "/avisocortoplazo/" in x["link"]:
+            d = "".join(c for c in unicodedata.normalize("NFD", x["description"].lower()) if unicodedata.category(c) != "Mn")
+            m = re.search(r"entre rios:([^:]*)", d)
+            a = [k for k, p in DEPTOS.items() if m and re.search(p, m[1])]
+            if a:
+                sal["corto", x["title"]] = {"tipo": "aviso", "evento": x["title"].capitalize(), "nivel": "naranja", "desde": None,
+                                            "hasta": None, "alcanza": sorted(set(a) | set(sal.get(("corto", x["title"]), {}).get("alcanza", [])))}
+    urls = [x["link"] for x in items if "/xml_generados/" in x["link"] and x["link"].startswith("https://ssl.smn.gob.ar/")]
+    with ThreadPoolExecutor(6) as ex:                # alertas: cada una trae su zona en un archivo aparte
+        docs = list(ex.map(lambda u: bajar(u, intentos=2, espera=20), urls))
+    for t in docs:
+        g = lambda k: (lambda m: html.unescape(m[1]).strip() if m else "")(re.search(rf"<{k}>(.*?)</{k}>", t, re.S))
+        pols = [[tuple(map(float, q.split(","))) for q in p.split()] for p in re.findall(r"<polygon>(.*?)</polygon>", t, re.S)]
+        a = [k for k, ps in lugares.items() if any(en_poligono(*p, z) for p in ps for z in pols)]
+        if not a or g("severity") not in COLOR_SMN or not g("onset") or not g("expires"):
+            continue
+        ini, fin = (datetime.fromisoformat(g(k)).replace(tzinfo=None) for k in ("onset", "expires"))
+        # Los períodos del SMN terminan a las 6, 12, 18 o 24 h. El archivo a veces trae hora UTC rotulada como argentina.
+        if (fin.hour + 1) % 6 and (fin.hour - 2) % 6 == 0:
+            ini, fin = ini - timedelta(hours=3), fin - timedelta(hours=3)
+        if fin < ahora():
+            continue
+        k = (g("event"), ini.isoformat(), g("severity"))
+        sal[k] = {"tipo": "alerta", "evento": g("event"), "nivel": COLOR_SMN[g("severity")], "desde": ini.isoformat(timespec="minutes"),
+                  "hasta": fin.isoformat(timespec="minutes"), "texto": g("description"), "alcanza": a}
+    return sorted(sal.values(), key=lambda x: (x["desde"] or "", x["evento"]))
+
+
+def pag_smn():
+    p = bajar(URL_SMN)
+    if "<channel>" not in p:
+        raise ValueError("SMN: respuesta con otro formato")
+    return p
+
+
 def leer_ina():
     """Párrafo del reporte diario del INA sobre el tramo inferior del Uruguay."""
     for n in range(5):
@@ -300,16 +395,8 @@ def leer_ina():
             continue
         if not b.startswith(b"%PDF"):
             continue
-        exe = shutil.which("pdftotext") or r"C:\Program Files\Git\mingw64\bin\pdftotext.exe"
-        par = ""
-        if os.path.exists(exe):
-            with tempfile.TemporaryDirectory() as td:
-                p = Path(td) / "r.pdf"
-                p.write_bytes(b)
-                t = subprocess.run([exe, "-layout", "-enc", "UTF-8", str(p), "-"], capture_output=True,
-                                   timeout=60).stdout.decode("utf8", "replace").replace("\r", "")
-            m = re.search(r"- (Sobre el tramo inferior.*?Gualeguaych.*?)(?:\n\s*\n|\n- )", t, re.S)
-            par = re.sub(r"\s+", " ", m[1]).strip() if m else ""
+        m = re.search(r"- (Sobre el tramo inferior.*?Gualeguaych.*?)(?:\n\s*\n|\n- )", texto_pdf(b), re.S)
+        par = re.sub(r"\s+", " ", m[1]).strip() if m else ""
         return {"fecha": d, "url": URL_INA.format(d), "texto": par}
     raise ValueError("INA: sin reporte en los últimos 5 días")
 
@@ -413,6 +500,8 @@ FUENTES = {"municipio": ("Municipalidad de Gualeguaychú: altura del río (ciuda
            "pronostico": ("Open-Meteo: GFS, ECMWF e ICON", leer_pronostico, 18, "https://open-meteo.com/"),
            "glofas": ("GloFAS: caudal previsto", leer_glofas, 36, "https://open-meteo.com/en/docs/flood-api"),
            "salto": ("Salto Grande: datos horarios", leer_salto_grande, 24, URL_SG),
+           "comunicado": ("Salto Grande: comunicado diario", leer_comunicado, 30, URL_COM),
+           "smn": ("Servicio Meteorológico Nacional: alertas", leer_smn, 3, "https://www.smn.gob.ar/alertas"),
            "ina": ("INA: reporte diario", leer_ina, 96, "https://alerta.ina.gob.ar/a5/reportes/reporte_diario"),
            "lluvia_uruguay": ("INA: lluvia por subcuenca del río Uruguay", leer_lluvia_uruguay, 48,
                               "https://alerta.ina.gob.ar/pub/mapa"),
@@ -454,6 +543,40 @@ def filtrar_saltos(lugar, obs):
     return ok, mal
 
 
+def unir_alturas(p, m, guardadas):
+    """Ciudad y Boca: manda la Municipalidad (lectura horaria); la referencia (Prefectura o INA) solo cubre los días sin ella.
+    Los dos medidores no marcan igual y el modelo se entrenó con la referencia. Por eso cada lectura se guarda con su
+    fuente, se mide la diferencia y a cada lugar se le agrega "modelo": la misma serie en la escala de la referencia."""
+    con, mal = sqlite3.connect(DATOS / "historial.sqlite"), []
+    con.execute("create table if not exists lecturas(fuente, lugar, t, v, primary key(fuente,lugar,t))")
+    con.execute("create table if not exists alturas(lugar, t, v, primary key(lugar,t))")
+    for l in ("ciudad", "boca"):
+        ref = {}
+        if p and not guardadas:
+            ok, x = filtrar_saltos(l, p[l]["obs"])
+            ref, mal = dict(ok), mal + [(l, *y) for y in x]
+        con.executemany("insert or replace into lecturas values('ref',?,?,?)", [(l, t, v) for t, v in ref.items()])
+        if not con.execute("select 1 from lecturas where fuente='muni' and lugar=?", (l,)).fetchone():   # lo guardado antes, sin fuente
+            con.execute("""insert into lecturas select 'muni', lugar, t, v from alturas a where lugar=? and t>='2026-12-19T01:00'
+                and not exists (select 1 from lecturas r where r.fuente='ref' and r.lugar=a.lugar and r.t=a.t and r.v=a.v)""", (l,))
+        desde = dia(ahora().date() - timedelta(days=35))
+        mu = dict(con.execute("select t, v from lecturas where fuente='muni' and lugar=? and t>=?", (l, desde)))
+        mu.update((m or {}).get(l, []))
+        ok, x = filtrar_saltos(l, sorted(mu.items()))
+        mu, mal = dict(ok), mal + [(l, *y) for y in x]
+        con.executemany("insert or replace into lecturas values('muni',?,?,?)", [(l, t, v) for t, v in mu.items()])
+        con.execute("""delete from alturas where lugar=? and substr(t,1,10) in (select substr(t,1,10) from lecturas where
+            fuente='muni' and lugar=?) and t not in (select t from lecturas where fuente='muni' and lugar=?)""", (l, l, l))
+        if p:
+            esc, dias = aprender.escala(con, l, dia(ahora().date())), {t[:10] for t in mu}
+            resto = {t: v for t, v in (ref or dict(p[l]["obs"])).items() if t[:10] not in dias}
+            p[l].update(obs=sorted({**resto, **mu}.items()), escala=esc, municipal=bool(dias) and max(dias) >= max(resto, default="")[:10],
+                        modelo=sorted({**resto, **{t: round(v - esc["dif"], 3) for t, v in mu.items()}}.items()))
+    con.commit()
+    con.close()
+    return mal
+
+
 def recolectar():
     """Cada fuente falla por separado; si falla usa la última copia, siempre que no sea vieja."""
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -484,20 +607,17 @@ def recolectar():
                     datos[k], est = c["v"], "copia anterior"
         estado[k] = {"nombre": nombre, "estado": est, "hora": t.strftime("%d/%m %H:%M") if t else "-", "url": url}
     # Una página que responde pero dejó de actualizarse tampoco sirve
-    # Ciudad y Boca: manda la Municipalidad (lectura horaria); Prefectura aporta el historial más largo,
-    # los niveles de alerta y los puertos del río Uruguay.
-    p, m = datos["prefectura"], datos["municipio"]
-    if p and m:
-        for l in ("ciudad", "boca"):
-            o = dict(p[l]["obs"])
-            o.update(m[l])
-            p[l]["obs"] = sorted(o.items())
+    p = datos["prefectura"]
+    malas = unir_alturas(p, datos["municipio"], "guardadas" in estado["prefectura"]["estado"])
     if p and not all(p[l]["obs"] for l in ("ciudad", "boca")):      # reemplazo del INA sin la Municipalidad
         estado["prefectura"]["estado"] = "sin datos"
         p = datos["prefectura"] = None
     apartadas, desde = [], (ahora() - timedelta(days=10)).isoformat()
+    apartadas += [{"lugar": l, "t": t, "v": v, "motivo": m} for l, t, v, m in malas if t >= desde]
     for grupo in (p, datos["arriba"], datos["medidores"]):
         for l, x in (grupo or {}).items():
+            if l in ("ciudad", "boca"):              # ya filtradas, cada fuente por separado
+                continue
             x["obs"], mal = filtrar_saltos(l, x["obs"])
             apartadas += [{"lugar": l, "t": t, "v": v, "motivo": m} for t, v, m in mal if t >= desde]
     datos["apartadas"] = apartadas
@@ -549,7 +669,7 @@ def predecir(datos, modelo, ajustes=None):
     pna, pron, glo = datos["prefectura"], datos["pronostico"], datos["glofas"]
     ult = {k: {} for k in pna}
     for k, v in pna.items():
-        for t, x in v["obs"]:
+        for t, x in v.get("modelo") or v["obs"]:     # en la escala con la que se entrenó
             ult[k][t[:10]] = x                       # última lectura de cada día
     # Huecos de hasta 6 días entre dos lecturas (p. ej. Prefectura sin publicar): interpolación lineal
     interp = {}
@@ -621,6 +741,8 @@ def predecir(datos, modelo, ajustes=None):
     sal, med_x, con_med = {}, medidores(), []
     for lugar in ("ciudad", "boca"):
         al, fil = pna[lugar]["alerta"], []
+        esc_l = pna[lugar].get("escala") or {"dif": 0, "extra": 0}
+        suma = esc_l["dif"] + esc_l["extra"]         # vuelve a la escala de la Municipalidad y al máximo de 24 lecturas
         for h in range(1, 8):
             k = f"{lugar}_{h}"
             M, g, ML = modelo[k], [], LIBRES.get(k)
@@ -633,7 +755,7 @@ def predecir(datos, modelo, ajustes=None):
                 for esc in ("control", "mediana", "p25", "p75"):
                     x = variables(h, m, esc) + g
                     extra |= any(x[j] > M["max"][j] * 1.02 + .01 for j in (11, 15, 18, 19))
-                    res[m, esc] = niv(lugar, 0) + ajl + M["ord"] + sum(
+                    res[m, esc] = suma + niv(lugar, 0) + ajl + M["ord"] + sum(
                         (a - b) / s * c for a, b, s, c in zip(x, M["media"], M["desvio"], M["coef"]))
             cen = sum(res[m, "mediana"] for m in MODELOS) / len(MODELOS)
             crudo, c = cen, aprender.corregir(ajustes[lugar][h], cen, al) if ajustes else 0
@@ -642,7 +764,7 @@ def predecir(datos, modelo, ajustes=None):
             lo, hi, f = min(res.values()), max(res.values()), ancho(lugar, h)
             fil.append({"fecha": D(h), "central": round(cen, 2), "min": round(lo + f * err(lo)[1], 2),
                         "max": round(hi + f * err(hi)[5], 2), "ancho": f, "mae": M["mae"], "extrapola": extra,
-                        "modelo": round(crudo, 2), "ajuste": round(c, 2),
+                        "modelo": round(crudo, 2), "ajuste": round(c, 2), "suma": round(suma, 3),
                         "chance": round(sum(chance(err(p), al - p) for p in res.values()) / len(res), 2)})
         sal[lugar] = fil
     med = lambda f: sum(f(m) for m in MODELOS) / len(MODELOS)
@@ -749,6 +871,11 @@ def evaluar(datos, pred, lluvia, sud):
         subir(uru, escala(nb, b["alerta"] - .5, b["alerta"]), f"Boca en {nb:.2f} m (alerta {b['alerta']:.2f})")
         subir(uru, "naranja" if nk >= k["alerta"] else "amarillo" if nk >= k["alerta"] - 1.5 and (vk or 0) > 0 else "verde",
               f"Concordia en {nk:.2f} m" + (f", {vk:+.2f} m en 24 h" if vk is not None else ""))
+    com = comunicado_vigente(datos)
+    if pna and com and com["concordia"]:
+        c, al = com["concordia"], pna["concordia"]["alerta"]
+        subir(uru, "naranja" if c >= al else "verde",
+              f"Salto Grande anuncia que Concordia no pasará de {c:.2f} m hasta el {fmt(com['hasta'])}")
     if pred:
         p = max(pred["dias"]["boca"], key=lambda x: x["central"])
         al = pna["boca"]["alerta"]
@@ -841,9 +968,9 @@ def guardar(con, datos, pred, alerta):
             print(f"[lluvia prevista] {type(e).__name__}: {e}", file=sys.stderr)
     t = ahora().isoformat(timespec="minutes")
     if pred:
-        con.executemany("insert or replace into predicciones(emitida,base,lugar,fecha,central,minimo,maximo,chance,modelo)"
-                        " values(?,?,?,?,?,?,?,?,?)",
-                        [(t, pred["base"], l, p["fecha"], p["central"], p["min"], p["max"], p["chance"], p["modelo"])
+        con.executemany("insert or replace into predicciones(emitida,base,lugar,fecha,central,minimo,maximo,chance,modelo,suma)"
+                        " values(?,?,?,?,?,?,?,?,?,?)",
+                        [(t, pred["base"], l, p["fecha"], p["central"], p["min"], p["max"], p["chance"], p["modelo"], p["suma"])
                          for l, x in pred["dias"].items() for p in x])
         aprender.guardar_factores(con, pred["base"], pred.pop("factores"), datos["salto"], t)
     con.execute("insert or replace into corridas values(?,?,?,?)",
@@ -944,7 +1071,7 @@ def main():
     guardar_alturas(con, datos)
     hoy, aj, pred = dia(ahora().date()), None, None
     try:
-        aj = aprender.ajustes(con, hoy)
+        aj = aprender.ajustes(con, hoy, {l: datos["prefectura"][l]["escala"]["extra"] for l in aprender.LUGARES} if datos["prefectura"] else {})
     except Exception as e:                           # sin corrección, pero con predicción
         print(f"[aprendizaje] {type(e).__name__}: {e}", file=sys.stderr)
     if datos["prefectura"] and datos["pronostico"] and datos["glofas"]:
@@ -976,12 +1103,13 @@ def main():
     if pna:
         for x in pna.values():
             desde = (ahora() - timedelta(days=10)).strftime("%Y-%m-%dT%H:%M")
+            x.pop("modelo", None)
             x.update(v24=variacion(x["obs"], 24), v48=variacion(x["obs"], 48),
                      obs=[o for o in x["obs"] if o[0] >= desde] or x["obs"][-1:])
     pron = datos["pronostico"]
     panel = {"generado": ahora().isoformat(timespec="minutes"), "alerta": alerta, "alturas": pna, "pred": pred,
              "lluvia": lluvia, "cuenca": {MODELOS[m]: v for m, v in pron["cuenca"].items()} if pron else None,
-             "glofas": datos["glofas"], "sud": sud, "salto": datos["salto"], "arriba": datos["arriba"], "medidores": datos["medidores"], "esc_med": MED["escala"], "apartadas": datos["apartadas"], "ina": datos["ina"], "fuentes": estado,
+             "glofas": datos["glofas"], "sud": sud, "salto": datos["salto"], "comunicado": datos["comunicado"], "smn": datos["smn"], "arriba": datos["arriba"], "medidores": datos["medidores"], "esc_med": MED["escala"], "apartadas": datos["apartadas"], "ina": datos["ina"], "fuentes": estado,
              "aciertos": ac, "aprendizaje": apr, "suelo": resumen_suelo(datos, pred),
              "tiempos": {"tramos": SUELO["tiempos"], "medidos": medidos}, "umbrales": CFG["umbrales"],
              "uruguay": {"geo": GEO_URUGUAY, "lluvia": datos["lluvia_uruguay"]},

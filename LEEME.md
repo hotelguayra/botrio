@@ -55,10 +55,25 @@ vuelve al modelo de siempre. La Ruta 14 solo se muestra. Se corre después de `e
 - Aprende solo la versión online, con el historial unificado (el de la PC se sumó el 22/12/2026).
 
 ## Aciertos del bot (`aprender.aciertos`)
-- Tarjeta en **Más**: compara la última predicción de cada día, ya corregida, con el máximo medido. Separa 1 a 3 días, 4 a 7 días y río
+- Sección en **Más**, con selector de ciudad o Boca y un gráfico por día (rango previsto contra altura medida): compara la última predicción de cada día, ya corregida, con el máximo medido. Separa 1 a 3 días, 4 a 7 días y río
   alto (desde 1 m por debajo del alerta). Para confiar pide 21 días comparados, 8 de cada 10 dentro del rango y no errar siempre para el mismo lado.
 - Guarda desde el 22/12/2026 el primer pronóstico de lluvia de cada día por estación (tabla `lluvia_prevista`), en días de 9 a 9 h como mide
   Hidráulica, y lo compara con lo que cayó. Es un registro: todavía no corrige la predicción.
+
+## Los dos medidores (`unir_alturas` en `bot.py`, `escala` en `aprender.py`)
+- En la ciudad y la Boca manda la Municipalidad (cada hora): es lo que se muestra, lo que se compara y la escala de la predicción.
+  Prefectura o el INA solo cubren los días sin lecturas municipales. La tabla `lecturas` guarda cada fuente por separado.
+- El modelo se entrenó con Prefectura, casi siempre con una lectura por día. Por eso el bot mide, con los últimos 30 días, cuánto más
+  marca la Municipalidad a la misma hora (mediana, desde 3 pares) y cuánto supera el máximo del día al promedio (desde 3 días).
+  Lo primero se resta al entrar al modelo; las dos cosas se suman al salir.
+- Los niveles de alerta son los de Prefectura, sin convertir: en la Boca el aviso llega un poco antes.
+- Un día se compara con la predicción solo si tiene 12 lecturas o más.
+
+## Avisos oficiales
+- **SMN:** alertas y avisos a muy corto plazo que alcanzan a la ciudad o a la cuenca. Se muestran aparte y no cambian la vigilancia del bot.
+  Al 23/12/2026 el SMN publica las horas en UTC rotuladas como argentinas; `leer_smn` lo detecta por el fin de cada período y las corrige.
+- **Salto Grande:** comunicado diario (PDF) con el caudal que piensa largar y el máximo de Concordia. Si ese máximo llega al alerta, el semáforo
+  del Uruguay pasa a naranja. Se informa como motivo; no entra en el cálculo de la altura.
 
 ## Suelo y tiempos entre puertos (`modelo/medir_suelo.py`, `modelo/tiempos.py`)
 - Guarda cada día la humedad del suelo de las dos cuencas (Open-Meteo) y la muestra al explicar cada error.

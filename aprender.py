@@ -22,21 +22,37 @@ def tablas(con):
       create table if not exists lluvia_prevista(base, fecha, estacion, mm, minimo, maximo, primary key(base,fecha,estacion));""")
     if "modelo" not in [c[1] for c in con.execute("pragma table_info(predicciones)")]:
         con.execute("alter table predicciones add column modelo")      # predicción antes de corregir
+    if "suma" not in [c[1] for c in con.execute("pragma table_info(predicciones)")]:
+        con.execute("alter table predicciones add column suma")        # lo sumado por la escala de los medidores
     con.commit()
+
+
+def escala(con, lugar, hoy, minimo=3):
+    """Cuánto más marca la Municipalidad que la referencia (Prefectura/INA) a la misma hora, y cuánto supera el máximo de
+    las lecturas horarias a una lectura cualquiera del día (el modelo se entrenó casi siempre con una por día).
+    Últimos 30 días; con menos de `minimo` casos no se corrige."""
+    d0 = (date.fromisoformat(hoy) - timedelta(days=30)).isoformat()
+    d = sorted(x for x, in con.execute("""select m.v-r.v from lecturas m join lecturas r on r.lugar=m.lugar and r.t=m.t and
+        r.fuente='ref' where m.fuente='muni' and m.lugar=? and m.t>=?""", (lugar, d0)))
+    e = [x for x, in con.execute("""select max(v)-avg(v) from lecturas where fuente='muni' and lugar=? and t>=? and t<?
+        group by substr(t,1,10) having count(*)>=20""", (lugar, d0, hoy))]
+    med = (d[len(d) // 2] + d[(len(d) - 1) // 2]) / 2 if len(d) >= minimo else 0
+    return {"dif": round(max(-.3, min(.3, med)), 3), "pares": len(d),
+            "extra": round(min(.2, sum(e) / len(e)), 3) if len(e) >= minimo else 0, "dias": len(e)}
 
 
 def verificadas(con, hoy):
     """Última predicción de cada día de emisión contra el máximo medido, solo para días ya terminados."""
     sal = []
     for l in LUGARES:
-        for b, f, cen, mod, mi, ma, v in con.execute("""
-                select p.base, p.fecha, p.central, coalesce(p.modelo, p.central), p.minimo, p.maximo, a.v
+        for b, f, cen, mod, mi, ma, v, su in con.execute("""
+                select p.base, p.fecha, p.central, coalesce(p.modelo, p.central), p.minimo, p.maximo, a.v, p.suma
                 from predicciones p
                 join (select base b, max(emitida) e from predicciones group by base) u on u.b=p.base and u.e=p.emitida
-                join (select substr(t,1,10) d, max(v) v from alturas where lugar=? group by d) a on a.d=p.fecha
+                join (select substr(t,1,10) d, max(v) v from alturas where lugar=? group by d having count(*)>=12) a on a.d=p.fecha
                 where p.lugar=? and p.fecha<? order by p.fecha, p.base""", (l, l, hoy)):
             sal.append({"lugar": l, "base": b, "fecha": f, "h": (date.fromisoformat(f) - date.fromisoformat(b)).days,
-                        "central": cen, "modelo": mod, "real": v, "min": mi, "max": ma, "dentro": mi <= v <= ma})
+                        "central": cen, "modelo": mod, "real": v, "min": mi, "max": ma, "dentro": mi <= v <= ma, "suma": su})
     return sal
 
 
@@ -78,14 +94,15 @@ def aciertos_lluvia(con, hoy):
             "casos": [x for x in c if x["fecha"] in dias]}
 
 
-def ajustes(con, hoy):
-    """Corrección en metros por lugar y días de anticipación."""
+def ajustes(con, hoy, extra={}):
+    """Corrección en metros por lugar y días de anticipación. extra: lo que les faltaba a las predicciones hechas antes de
+    compensar las lecturas horarias, para no corregirlo dos veces."""
     ver, ini = verificadas(con, hoy), json.loads(ARRANQUE.read_text(encoding="utf8"))
     hd, sal = date.fromisoformat(hoy), {}
     for l in LUGARES:
         sal[l] = {}
         for h in range(1, 8):
-            e = [(x["fecha"], x["real"] - x["modelo"]) for x in ver if x["lugar"] == l and x["h"] == h]
+            e = [(x["fecha"], x["real"] - x["modelo"] - (extra.get(l, 0) if x["suma"] is None else 0)) for x in ver if x["lugar"] == l and x["h"] == h]
             corte = min((f for f, _ in e), default="9999")
             e += [(f, x) for f, x in ini[l][str(h)] if f < min(corte, hoy)]
             w = [math.exp(-(hd - date.fromisoformat(f)).days / TAU) for f, _ in e]
