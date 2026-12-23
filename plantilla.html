@@ -58,7 +58,7 @@ ul{margin:8px 0 0;padding-left:20px}
 .wgt .se{outline:2px solid var(--ink);outline-offset:-2px}
 /* leyenda única */
 .ref{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.ref .ch{font-weight:600}
-.tw{overflow-x:auto}table.t{border-collapse:collapse;width:100%;font-size:.9rem;margin-top:8px}
+.tw{overflow-x:auto}.t th,.t td{overflow-wrap:break-word}table.t{border-collapse:collapse;width:100%;font-size:.9rem;margin-top:8px}
 .t th,.t td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}
 .t th{color:var(--ink2);font-weight:600}.t th:first-child,.t td:first-child{text-align:left}.t.izq td,.t.izq th{text-align:left;white-space:normal}
 svg{display:block;width:100%;height:auto}svg text{fill:var(--ink2);font:12px system-ui,"Segoe UI",sans-serif}svg .f{fill:var(--ink)}
@@ -101,6 +101,12 @@ nav a[aria-current=page]{background:var(--ink);color:var(--page)}nav a:focus-vis
 .dl{display:none}.desl{overflow-x:auto}
 details>summary{min-height:44px;display:flex;align-items:center}details>summary::before{content:"▸";margin-right:8px}details[open]>summary::before{content:"▾"}
 h2 .real,h2 .prv,h1 .real,h1 .prv{vertical-align:4px;margin-left:6px}
+/* gráficos con rango elegible */
+.gctl{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:14px 0 6px}.gctl .seg{margin:0}.seg.rg button{min-width:58px;font-variant-numeric:tabular-nums}
+.ghe{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:6px 20px;margin-top:10px}.ghe .num{font-size:2.6rem}
+.gst{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}.gst>div{background:var(--surface2);border-radius:12px;padding:9px 12px;min-width:0}.gst span{display:block;font-size:.8rem;color:var(--ink2);line-height:1.3}.gst b{font-size:1.15rem;font-variant-numeric:tabular-nums}
+.gw{position:relative;touch-action:pan-y;cursor:crosshair;border-radius:10px}.gw:focus-visible{outline:2px solid var(--link);outline-offset:3px}.gw .cur{display:none}.gw.on .cur{display:block}
+.lec{min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;font-size:.9rem;color:var(--ink2);line-height:1.35;white-space:pre-line;font-variant-numeric:tabular-nums}.lec b{color:var(--ink);font-size:1.05rem}
 /* aciertos del bot */
 .ofi{border-style:solid!important}.ofl{display:grid;gap:12px;margin-top:12px}.ofl>div{border-left:6px solid var(--c);padding:2px 0 2px 12px}.ofl p{margin:2px 0}
 .ofic{display:inline-flex;font-size:.75rem;font-weight:700;padding:2px 9px;border-radius:999px;white-space:nowrap;background:var(--ink);color:var(--surface)}
@@ -128,6 +134,12 @@ h2 .real,h2 .prv,h1 .real,h1 .prv{vertical-align:4px;margin-left:6px}
  nav a{flex-direction:column;gap:1px;padding:5px 4px;border-radius:12px;font-size:.78rem;justify-content:center;min-height:50px}nav a svg{width:22px;height:22px}
  header{backdrop-filter:none;background:var(--page)}.hd{padding:9px 12px;flex-wrap:nowrap}.hd .t{flex:1;font-size:1rem;gap:8px}
  .tiles{gap:10px}.tile{padding:10px 11px}.tile .v,.num{font-size:1.85rem}
+ /* gráficos en el celular: número, gráfico de borde a borde y rangos abajo, al alcance del pulgar */
+ .calt{display:flex;flex-direction:column}.calt #galt{display:contents}.calt>.seg{order:0;margin:0}.calt .ghe{order:1;flex-wrap:wrap;align-items:center;margin-top:12px}.calt .lec{order:2}.calt .gw{order:3}.calt .fue{order:4}.calt .gctl{order:5;margin:10px 0 0}.calt .gst{order:6}.calt #galt>p:not(.fue),.calt details{order:7}
+ .gw{margin:0 -10px;border-radius:0}.lec{min-height:34px;margin-top:4px;font-size:.88rem}#vhora .lec{min-height:68px;align-items:flex-start}#vhora .lec b{flex-basis:auto}
+ .seg.rg button{min-height:46px;font-size:.88rem;font-weight:600}.seg.rg button[aria-pressed=true]{background:var(--ink);color:var(--page)}
+ .kpre{display:grid!important;grid-template-columns:repeat(3,auto);gap:8px!important;align-items:end}.kpre .sub{font-size:.8rem;line-height:1.25}
+ .gctl{gap:8px}.gctl .seg{width:100%}.seg.rg button{min-width:0}.ghe .num{font-size:2.3rem}.gst>div{padding:8px 9px}.gst b{font-size:1.05rem}
  .seg{display:flex}.seg button{flex:1 1 auto;min-height:42px}.dt{display:none}.dl{display:block}.desl>svg{min-width:860px}
  .t th,.t td{padding:8px 5px}.t th:first-child,.t td:first-child{white-space:normal}.seg button{padding:5px 5px;font-size:.82rem}.t.ap{font-size:.82rem}.t.ap th,.t.ap td{padding:8px 2px}}
 </style>
@@ -181,7 +193,9 @@ document.getElementById("ht").innerHTML=`Río Gualeguaychú ${pill(A.general.niv
 document.getElementById("act").textContent=(cel?"":"Actualizado ")+(D.generado.slice(0,10)==new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10)?"":fd(D.generado)+" ")+D.generado.slice(11)+" h";
 
 // ================================================================ DATOS DERIVADOS
-const ST={alt:"ciudad",pgm:"o24",pgp:"p72",perm:"m7",perp:"p7",vlug:"boca",vdia:1};   // m: medido, p: previsto
+const ST={alt:"ciudad",pgm:"o24",pgp:"p72",perm:"m7",perp:"p7",vlug:"boca",vdia:1,ralt:"d7",zoom:"0",rp:"p7",rv:"d4"};   // m: medido, p: previsto
+// el panel se recarga solo: conserva lo elegido
+try{for(const [k,ok] of Object.entries({alt:"ciudad boca concordia concepcion",ralt:"d1 d3 d7 d30 a1",zoom:"0 1",rp:"p2 p4 p7",rv:"h24 h48 d4 d8"}))if(ok.split(" ").includes(sessionStorage[k]))ST[k]=sessionStorage[k]}catch{}
 const VH=D.viento_hora,MODS=VH?Object.keys(VH.modelos):[];
 function vientoMedio(lug,i){ // promedio de los modelos en la hora i: velocidad, dirección (vectorial), ráfaga
   let u=0,v=0,s=0,r=0,k=0;for(const q of MODS){const M=VH.modelos[q][lug];if(M.vel[i]==null||M.dir[i]==null)continue;
@@ -287,30 +301,61 @@ const SEMAF=(`<div class="grid">${[["cuenca","Agua que baja de la cuenca"],["uru
 
 // ================================================================ ALTURAS
 function zonas(W,m,Y,e,bot,top){let s="";const b=[bot,...e,top];for(let k=0;k<5;k++){const y1=Y(Math.min(top,Math.max(bot,b[k+1]))),y0=Y(Math.min(top,Math.max(bot,b[k])));if(y0-y1>0)s+=`<rect x="${m.l}" y="${y1}" width="${W-m.l-m.r}" height="${y0-y1}" fill="var(--e${k})" style="opacity:var(--tint)"/>`}return s}
-function grafico(l,med){ // med: solo lo medido
-  const a=D.alturas[l],p=med?[]:D.pred?.dias[l]||[],W=WG,HH=cel?250:270,m={l:36,r:12,t:14,b:26};
-  const o=a.obs.filter(q=>T(q[0])>=T(a.obs.at(-1)[0])-10*864e5),u=o.at(-1),x0=T(o[0][0]),x1=p.length?T(p.at(-1).fecha):T(u[0]);
-  const top=Math.max(a.evacuacion,...p.map(q=>q.max),...o.map(q=>q[1]))+.25,bot=Math.min(a.alerta>5?a.alerta/2-1:.5,...p.map(q=>q.min),...o.map(q=>q[1]));
-  const X=t=>m.l+(T(t)-x0)/(x1-x0)*(W-m.l-m.r),Y=v=>HH-m.b-(v-bot)/(top-bot)*(HH-m.t-m.b);
-  let s=`<svg viewBox="0 0 ${W} ${HH}" role="img" aria-label="Altura medida ${med?"":"y prevista "}en ${NOM[l]}">`+zonas(W,m,Y,ESC.altura(l),bot,top);
-  for(let v=Math.ceil(bot);v<=top;v+=top-bot>8?2:1)s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l-6}" y="${Y(v)+4}" text-anchor="end">${v} m</text>`;
-  for(let t=new Date(x0);+t<=x1;t.setDate(t.getDate()+1)){const i=new Date(+t-t.getTimezoneOffset()*6e4).toISOString().slice(0,10),q=X(i);if(t.getDate()%3==0&&q>m.l&&q<W-18)s+=`<text x="${q}" y="${HH-8}" text-anchor="middle">${fd(i)}</text>`}
-  if(p.length){const P=[[u[0],u[1],u[1]],...p.map(q=>[q.fecha,q.min,q.max])];
-    s+=`<path d="M${P.map(q=>X(q[0])+","+Y(q[2])).join("L")}L${P.reverse().map(q=>X(q[0])+","+Y(q[1])).join("L")}Z" fill="var(--ink)" opacity=".12"/>`}
-  for(const [v,k,t] of [[a.evacuacion,4,"Evacuación"],[a.alerta,3,"Alerta"]])
-    s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--e${k})" stroke-width="2.5"/><text class="f halo" x="${m.l+4}" y="${t=="Alerta"?Y(v)+14:Y(v)-5}">${t} ${n(v)} m</text>`;
-  s+=`<path d="M${o.map(q=>X(q[0])+","+Y(q[1])).join("L")}" fill="none" stroke="var(--ink)" stroke-width="2"/>`;
-  if(p.length)s+=`<path d="M${[[u[0],u[1]],...p.map(q=>[q.fecha,q.central])].map(q=>X(q[0])+","+Y(q[1])).join("L")}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="5 4"/>`;
-  s+=`<circle cx="${X(u[0])}" cy="${Y(u[1])}" r="5" fill="var(--ink)" stroke="var(--surface)" stroke-width="2"/>`;
-  for(const q of p)s+=`<circle cx="${X(q.fecha)}" cy="${Y(q.central)}" r="4.5" fill="${cv(lvl(q.central,ESC.altura(l)))}" stroke="var(--ink)" stroke-width="1.5"/><rect x="${X(q.fecha)-11}" y="${m.t}" width="22" height="${HH-m.t-m.b}" fill="transparent" ${tip(`${ds(q.fecha)} (previsto)\n${n(q.central)} m\nRango: ${n(q.min)} a ${n(q.max)} m`)}/>`;
-  for(const q of o)s+=`<circle cx="${X(q[0])}" cy="${Y(q[1])}" r="6" fill="transparent" ${tip(`${ds(q[0])} ${q[0].slice(11)} (medido)\n${n(q[1])} m`)}/>`;
-  return s+"</svg>";
-}
+// Cada gráfico anota sus puntos en GR; al tocar, pasar el mouse o usar las flechas se lee el más cercano
+const GR={},DIA=864e5,AYUDA=cel?"Deslizá el dedo por el gráfico para ver cada dato.":"Pasá el mouse por el gráfico para ver cada dato.";
+const caja=(id,svg,G)=>{GR[id]=G;return `<div class="lec" id="lec-${id}" aria-live="polite">${AYUDA}</div><div class="gw" data-g="${id}" tabindex="0">${svg}</div>`};
+const cursor=(m,HH,pto=1)=>`<g class="cur" pointer-events="none"><line y1="${m.t}" y2="${HH-m.b}" stroke="var(--ink)" stroke-width="1.2" stroke-dasharray="3 3"/>${pto?'<circle r="6" fill="var(--ink)" stroke="var(--surface)" stroke-width="2.5"/>':""}</g>`;
+function leer(w,x){const g=GR[w.dataset.g];if(!g?.p.length)return;let i=0;g.p.forEach((q,k)=>{if(Math.abs(q.x-x)<Math.abs(g.p[i].x-x))i=k});marcar(w,i)}
+function marcar(w,i){const g=GR[w.dataset.g],q=g.p[g.i=Math.max(0,Math.min(g.p.length-1,i))],c=w.querySelector(".cur");w.classList.add("on");
+  const [l,o]=c.children;l.setAttribute("x1",q.x);l.setAttribute("x2",q.x);if(o){o.setAttribute("cx",q.x);o.setAttribute("cy",q.y)}document.getElementById("lec-"+w.dataset.g).innerHTML=q.h}
+const soltar=w=>{w.classList.remove("on");document.getElementById("lec-"+w.dataset.g).textContent=AYUDA};
+const MES=["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"],iso=t=>{const d=new Date(t);return new Date(+d-d.getTimezoneOffset()*6e4).toISOString().slice(0,16)};
+function ejeT(x0,x1,X,W,m,HH){ // marcas en horas redondas, días o meses según el rango
+  const dias=(x1-x0)/DIA,cab=Math.max(2,Math.floor((W-m.l-m.r)/54));let s="";
+  const pon=(t,txt)=>{const x=X(t);if(x<m.l-1||x>W-m.r+1)return;s+=`<line x1="${x}" x2="${x}" y1="${HH-m.b}" y2="${HH-m.b+4}" stroke="var(--ink2)"/>`;if(x>m.l+8&&x<W-m.r-8)s+=`<text x="${x}" y="${HH-6}" text-anchor="middle">${txt}</text>`};
+  const a=new Date(x0);a.setHours(0,0,0,0);
+  if(dias>70){const c=Math.ceil(dias/30.4/cab);a.setDate(1);for(let k=0;+a<=x1;a.setMonth(a.getMonth()+1),k++)if(k%c==0)pon(+a,MES[a.getMonth()])}
+  else if(dias>cab*.75){const c=Math.ceil(dias/cab);for(let k=0;+a<=x1;a.setDate(a.getDate()+1),k++)if(k%c==0)pon(+a,fd(iso(a)))}
+  else{const h=[1,2,3,6,12,24].find(q=>dias*24/q<=cab)||24;for(;+a<=x1;a.setHours(a.getHours()+h))pon(+a,a.getHours()?a.getHours()+" h":fd(iso(a)))}
+  return s}
+const PASOY=[.05,.1,.2,.5,1,2,5];
+// altura de un lugar entre x0 y x1; p: predicción (opcional)
+function grafico(id,l,x0,x1,o,p,zoom,W,HH){
+  const a=D.alturas[l],e=ESC.altura(l),m={l:44,r:14,t:16,b:26},v=[...o.filter(q=>T(q[0])>=x0).map(q=>q[1]),...p.flatMap(q=>[q.min,q.max])];if(!v.length)v.push(...o.map(q=>q[1]));
+  let bot=Math.min(...v),top=Math.max(...v,...(zoom?[]:[a.evacuacion]));const pad=Math.max(.04,(top-bot)*.1);bot-=pad;top+=pad;if(top-bot<.3){const c=(top+bot)/2;bot=c-.15;top=c+.15}
+  const X=t=>m.l+(t-x0)/(x1-x0)*(W-m.l-m.r),Y=q=>HH-m.b-(q-bot)/(top-bot)*(HH-m.t-m.b),P=q=>X(T(q[0])).toFixed(1)+","+Y(q[1]).toFixed(1),u=o.at(-1);
+  let s=`<svg viewBox="0 0 ${W} ${HH}" role="img" aria-label="Altura medida${p.length?" y prevista":""} en ${NOM[l]}, del ${fd(iso(x0))} al ${fd(iso(x1))}"><defs><clipPath id="cl-${id}"><rect x="${m.l}" y="${m.t-6}" width="${W-m.l-m.r+8}" height="${HH-m.t-m.b+6}"/></clipPath></defs>`+zonas(W,m,Y,e,bot,top);
+  const paso=PASOY.find(q=>(top-bot)/q<=6)||5;for(let k=Math.ceil(bot/paso-1e-9);k*paso<=top;k++){const y=Y(k*paso);s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${m.l-6}" y="${y+4}" text-anchor="end">${n(k*paso,paso<.1?2:paso<1?1:0)}</text>`}
+  s+=`<text x="${m.l-6}" y="10" text-anchor="end">m</text>`+ejeT(x0,x1,X,W,m,HH);
+  const fuera=[];for(const [q,k,t] of [[a.evacuacion,4,"Evacuación"],[a.alerta,3,"Alerta"]]){if(q>top||q<bot){fuera.push(`${t.toLowerCase()} ${n(q)} m`);continue}
+    s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(q)}" y2="${Y(q)}" stroke="var(--e${k})" stroke-width="2.5"/><text class="f halo" x="${m.l+6}" y="${t=="Alerta"?Y(q)+14:Y(q)-5}">${t} ${n(q)} m</text>`}
+  s+=`<g clip-path="url(#cl-${id})">`;
+  if(p.length){const B=[[u[0],u[1],u[1]],...p.map(q=>[q.fecha,q.min,q.max])];s+=`<path d="M${B.map(q=>P([q[0],q[2]])).join("L")}L${B.reverse().map(q=>P([q[0],q[1]])).join("L")}Z" fill="var(--ink)" opacity=".12"/>`}
+  let d="";o.forEach((q,i)=>{d+=(i&&T(q[0])-T(o[i-1][0])<4*DIA?"L":"M")+P(q)});      // sin lecturas por 4 días: se corta la línea
+  s+=`<path d="${d}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>`;
+  const vis=o.filter(q=>T(q[0])>=x0);if(vis.length<=16)for(const q of vis)s+=`<circle cx="${X(T(q[0]))}" cy="${Y(q[1])}" r="4" fill="var(--ink)" stroke="var(--surface)" stroke-width="2"/>`;
+  if(p.length)s+=`<path d="M${[[u[0],u[1]],...p.map(q=>[q.fecha,q.central])].map(P).join("L")}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="5 4"/>`;
+  s+=`<circle cx="${X(T(u[0]))}" cy="${Y(u[1])}" r="5" fill="var(--ink)" stroke="var(--surface)" stroke-width="2"/>`;
+  for(const q of p)s+=`<circle cx="${X(T(q.fecha))}" cy="${Y(q.central)}" r="4.5" fill="${cv(lvl(q.central,e))}" stroke="var(--ink)" stroke-width="1.5"/>`;
+  s+="</g>"+cursor(m,HH)+"</svg>";
+  const dh=D.historia?.diario_hasta||"";
+  return caja(id,s,{W,p:[...vis.map(q=>({x:X(T(q[0])),y:Y(q[1]),h:`<b>${n(q[1])} m</b> ${ds(q[0])}${q[0]<dh?", máximo del día":" "+q[0].slice(11)}${p.length?" (medido)":""}`})),...p.map(q=>({x:X(T(q.fecha)),y:Y(q.central),h:`<b>${n(q.central)} m</b> previsto, ${ds(q.fecha)} · de ${n(q.min)} a ${n(q.max)} m`}))]})+(fuera.length?`<p class="sub fue">Fuera del gráfico: ${fuera.reverse().join(" y ")}.</p>`:"")}
 H=V.ahora;
 const PTS=["ciudad","boca","concordia","concepcion"],CORTO={ciudad:"Gualeguaychú",boca:"Boca",concordia:"Concordia",concepcion:"Concepción"};
-function alturaMed(){const l=ST.alt,a=D.alturas[l],u=a.obs.at(-1);return `<p><b>${n(u[1])} m</b>, ${cuando(u[0])} (${SRC[l]}). En 24 h: ${sg(a.v24)} m. En 48 h: ${sg(a.v48)} m.</p>${grafico(l,1)}<p class="sub">Alerta ${n(a.alerta)} m, evacuación ${n(a.evacuacion)} m. Fondo: rojo desde el alerta, violeta desde la evacuación.</p>`}
-const segs=(k,ops)=>`<div class="seg" role="group">${ops.map(([v,t])=>`<button data-${k}="${v}" aria-pressed="${v==ST[k]}">${t}</button>`).join("")}</div>`;
-if(D.alturas)H.push(`<section class="sec" id="alturas"><h2>Altura de los ríos ${REAL}</h2><p class="sub">Lecturas de los últimos 10 días.</p><div class="grid"><div class="card">${segs("alt",PTS.map(l=>[l,CORTO[l]]))}<div id="galt">${alturaMed()}</div></div>`);else H.push('<section class="sec" id="alturas"><div class="grid">');
+const RALT={d1:["24 h",1],d3:["3 días",3],d7:["7 días",7],d30:["30 días",30],a1:["1 año",365]},serie=l=>D.historia?.series[l]?.length?D.historia.series[l]:D.alturas[l].obs;
+function recorte(o,x0){const i=o.findIndex(q=>T(q[0])>=x0);return i<0?o.slice(-1):o.slice(Math.max(0,i-1))}   // con la lectura anterior, para que la línea entre desde el borde
+function alturaMed(){const l=ST.alt,a=D.alturas[l],u=a.obs.at(-1),dd=RALT[ST.ralt][1],S=serie(l),x1=T(u[0]),x0=Math.max(x1-dd*DIA,T(S[0][0])),o=recorte(S,x0),v=o.filter(q=>T(q[0])>=x0),e=ESC.altura(l);
+  const mn=v.reduce((p,q)=>q[1]<p[1]?q:p),mx=v.reduce((p,q)=>q[1]>=p[1]?q:p),c=u[1]-v[0][1],f=a.alerta-u[1],mu=D.historia?.municipal_desde,cu=q=>dd>30?fd(q[0]):`${fd(q[0])} ${q[0].slice(11)}`;
+  const g={};for(const q of v)(g[q[0].slice(0,10)]??=[]).push(q[1]);
+  return `<div class="ghe"><div><div class="num">${n(u[1])} <small>m</small></div><p class="sub z">${cuando(u[0])}, ${SRC[l]}</p></div>${chip(u[1],e,f>0?cel?`Alerta a ${n(f)} m`:`Faltan ${n(f)} m para el alerta`:u[1]>=a.evacuacion?"Supera evacuación":"Supera el alerta")}</div>
+  <div class="gst"><div><span>Cambio</span><b>${sg(c)} m</b><span>en ${RALT[ST.ralt][0]}</span></div><div><span>Mínimo</span><b>${n(mn[1])} m</b><span>${cu(mn)}</span></div><div><span>Máximo</span><b>${n(mx[1])} m</b><span>${cu(mx)}</span></div></div>
+  ${grafico("alt",l,x0,x1,o,[],ST.zoom=="1",cel?345:680,cel?280:330)}
+  ${v.length<4?'<p class="sub">Este puerto publica una o dos lecturas por día: en 24 horas casi no hay detalle.</p>':""}${mu&&(l=="ciudad"||l=="boca")&&iso(x0)<mu&&S[0][0]<mu?`<p class="sub">Antes del ${fd(mu)}/${mu.slice(0,4)}, lecturas de Prefectura${l=="boca"&&a.escala?.dif?`: en la Boca marca unos ${n(a.escala.dif*100,0)} cm menos`:""}.</p>`:""}
+  <details><summary>Ver en tabla, día por día</summary><div class="tw" style="max-height:320px;overflow-y:auto"><table class="t"><thead><tr><th>Día</th><th>Mínimo</th><th>Máximo</th></tr></thead><tbody>${Object.entries(g).reverse().map(([k,q])=>`<tr><td>${ds(k)}</td><td>${k<(D.historia?.diario_hasta||"")?"–":n(Math.min(...q))+" m"}</td><td>${chip(Math.max(...q),e,n(Math.max(...q))+" m")}</td></tr>`).join("")}</tbody></table></div></details>`}
+const RPRE={p2:["2 días",2,1],p4:["4 días",4,3],p7:["7 días",7,7]};
+function alturaPre(l){const [,k,b]=RPRE[ST.rp],p=(D.pred?.dias[l]||[]).filter(q=>q.fecha<=add(hoy,k)),S=serie(l),u=S.at(-1),x0=T(hoy)-b*DIA;return grafico("pre-"+l,l,x0,p.length?T(p.at(-1).fecha)+DIA/8:T(u[0]),recorte(S,x0),p,false,cel?345:WG,cel?290:290)}
+const segs=(k,ops,c="")=>`<div class="seg ${c}" role="group">${ops.map(([v,t])=>`<button data-${k}="${v}" aria-pressed="${v==ST[k]}">${t}</button>`).join("")}</div>`;
+if(D.alturas)H.push(`<section class="sec" id="alturas"><h2>Altura de los ríos ${REAL}</h2><p class="sub">Elegí el lugar y cuánto tiempo querés ver.</p><div class="grid g23"><div class="card calt">${segs("alt",PTS.map(l=>[l,CORTO[l]]))}<div class="gctl">${segs("ralt",Object.entries(RALT).map(([k,x])=>[k,x[0]]),"rg")}${segs("zoom",[["0","Con el alerta"],["1","Acercar"]])}</div><div id="galt">${alturaMed()}</div></div>`);else H.push('<section class="sec" id="alturas"><div class="grid">');
 // medidores aguas arriba
 if(D.medidores){const cam=(o,d)=>{const u=o.at(-1),t=T(u[0])-d*864e5,q=o.filter(x=>T(x[0])<=t+36e5).at(-1);return q&&t-T(q[0])<=432e5?u[1]-q[1]:null};
   H.push(`<div class="card" id="medidores"><div class="cab"><h3>El Gualeguaychú antes de la ciudad</h3>${REAL}</div><p>Medidores en las rutas, de norte a sur: si suben, esa agua viene para la ciudad.</p><div class="tw"><table class="t"><thead><tr><th>Medidor</th><th>Altura</th><th>24 h</th><th>3 días</th></tr></thead><tbody>${["rn130","rp39","rn14"].map(k=>{const a=D.medidores[k];if(!a)return `<tr><td>${{rn130:"Ruta 130",rp39:"Ruta 39",rn14:"Ruta 14"}[k]}</td><td>S/D</td><td></td><td></td></tr>`;const u=a.obs.at(-1),e=D.esc_med[k];return `<tr><td>${$(a.nombre)}<div class="sub">${fd(u[0])} ${u[0].slice(11)}${T(D.generado)-T(u[0])>1296e5?" ⚠ atrasado":""}</div></td><td>${e?chip(u[1],e,n(u[1])+" m"):`<b>${n(u[1])} m</b>`}</td><td>${sg(cam(a.obs,1))}</td><td>${sg(cam(a.obs,3))}</td></tr>`}).join("")}</tbody></table></div>
@@ -319,10 +364,11 @@ H.push("</div></section>");
 H=V.pred;
 H.push(`<section class="sec" id="alturas-pred"><h2>Altura del río</h2><p class="sub">Línea llena: medido. Línea cortada: previsto. El fondo es rojo desde el alerta y violeta desde la evacuación.</p>`);
 if(D.alturas){
+  if(D.pred)H.push(`<div class="gctl">${segs("rp",Object.entries(RPRE).map(([k,x])=>[k,"Próximos "+x[0]]),"rg")}</div>`);
   H.push('<div class="grid">');
   for(const l of ["ciudad","boca"]){
     const a=D.alturas[l],u=a.obs.at(-1),p=D.pred?.dias[l];let mx=p&&p.reduce((x,y)=>y.central>x.central?y:x);
-    H.push(`<div class="card"><h3>${NOM[l]}</h3><div class="kv now" style="display:flex;gap:20px;flex-wrap:wrap;margin:8px 0"><div><div class="sub">Medido ${cuando(u[0])}</div>${chip(u[1],ESC.altura(l),n(u[1])+" m")}</div>${a.v24!=null?`<div><div class="sub">En 24 horas</div><b>${sg(a.v24)} m</b></div>`:""}${mx?`<div><div class="sub">Máximo previsto, ${ds(mx.fecha)}</div>${chip(mx.central,ESC.altura(l),n(mx.central)+" m")}</div>`:""}</div>${grafico(l)}
+    H.push(`<div class="card"><h3>${NOM[l]}</h3><div class="kv now kpre" style="display:flex;gap:20px;flex-wrap:wrap;margin:8px 0"><div><div class="sub">Medido ${cuando(u[0])}</div>${chip(u[1],ESC.altura(l),n(u[1])+" m")}</div>${a.v24!=null?`<div><div class="sub">En 24 horas</div><b>${sg(a.v24)} m</b></div>`:""}${mx?`<div><div class="sub">Máximo previsto, ${ds(mx.fecha)}</div>${chip(mx.central,ESC.altura(l),n(mx.central)+" m")}</div>`:""}</div><div id="gp-${l}">${alturaPre(l)}</div>
     <div class="ley"><span><i></i>Medido</span><span><i style="border-top-style:dashed"></i>Previsto</span><span><i class="b" style="background:var(--ink);opacity:.15"></i>Rango posible</span></div>`);
     if(p){H.push(`<details><summary>Tabla día por día</summary><div class="tw"><table class="t"><thead><tr><th>Día</th><th>Previsto</th><th>Rango</th><th>Chance de alerta</th></tr></thead><tbody>${p.map(q=>`<tr><td>${ds(q.fecha)}${q.extrapola?" *":""}</td><td>${chip(q.central,ESC.altura(l),n(q.central)+" m")}</td><td>${n(q.min)} a ${n(q.max)}</td><td>${chance(q)}</td></tr>`).join("")}</tbody></table></div></details>`);
       if(p.some(q=>q.extrapola))H.push(`<p class="sub">* En algún escenario, el caudal o la lluvia superan todo lo visto en el historial: ese día es menos confiable.</p>`);
@@ -448,22 +494,25 @@ lluviaUru(1);H=V.pred;lluviaUru(0);
 
 // ================================================================ VIENTOS
 const VR=D.viento_region;
+const RV={h24:["24 h",24],h48:["48 h",48],d4:["4 días",96],d8:["8 días",192]};
 function vientoHora(){
-  const lug=ST.vlug,hs=VH.horas.slice(0,24*8),u=UMB[lug],DASH=["","7 4","2 3"];
-  const W=1100,HH=330,m={l:44,r:12,t:16,b:28},fx=m.t+190,band=13;
-  const vmax=Math.max(u+10,ESC.viento[2]+5,...MODS.flatMap(q=>VH.modelos[q][lug].vel.slice(0,hs.length).filter(v=>v!=null))),paso=vmax>60?20:10,max=Math.ceil(vmax/paso)*paso;
+  const lug=ST.vlug,ia0=VH.horas.indexOf(horaAhora),nh=RV[ST.rv][1],i0=nh>96||ia0<0?0:ia0,hs=VH.horas.slice(i0,nh>96?192:i0+nh+1),sl=(q,k)=>VH.modelos[q][lug][k].slice(i0,i0+hs.length),MM=Object.fromEntries(MODS.map(q=>[q,{vel:sl(q,"vel"),dir:sl(q,"dir"),raf:sl(q,"raf")}])),u=UMB[lug],DASH=["","7 4","2 3"];
+  const W=cel?345:innerWidth<1000?700:1100,HH=330,m={l:44,r:12,t:24,b:28},fx=m.t+190,band=13;
+  const vmax=Math.max(u+10,ESC.viento[2]+5,...MODS.flatMap(q=>MM[q].vel.filter(v=>v!=null))),paso=vmax>60?20:10,max=Math.ceil(vmax/paso)*paso;
   const X=i=>m.l+i/(hs.length-1)*(W-m.l-m.r),Y=v=>fx-v/max*(fx-m.t);
   let s=`<svg viewBox="0 0 ${W} ${HH}" role="img" aria-label="Viento horario previsto en ${lug=="boca"?"la Boca":"el Río de la Plata"}">`+zonas(W,{l:m.l,r:m.r},Y,ESC.viento,0,max);
   for(let v=0;v<=max;v+=paso)s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l-6}" y="${Y(v)+4}" text-anchor="end">${v}</text>`;
   s+=`<text x="4" y="11">km/h</text>`;
-  hs.forEach((h,i)=>{if(h.endsWith("T00:00")){s+=`<line x1="${X(i)}" x2="${X(i)}" y1="${m.t}" y2="${HH-m.b}" stroke="var(--line)"/>`;if(i<hs.length-12)s+=`<text x="${X(i)+4}" y="${HH-8}">${ds(h)}</text>`}});
+  hs.forEach((h,i)=>{if(h.endsWith("T00:00"))s+=`<line x1="${X(i)}" x2="${X(i)}" y1="${m.t}" y2="${HH-m.b}" stroke="var(--line)"/>`});
+  const t0=T(hs[0]),t1=T(hs.at(-1));s+=ejeT(t0,t1,t=>m.l+(t-t0)/(t1-t0)*(W-m.l-m.r),W,m,HH);
   const ia=hs.indexOf(horaAhora);if(ia>0)s+=`<line x1="${X(ia)}" x2="${X(ia)}" y1="${m.t}" y2="${HH-m.b}" stroke="var(--ink)" stroke-dasharray="2 3"/><text class="f" x="${X(ia)+4}" y="${m.t+10}">ahora</text>`;
   s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(u)}" y2="${Y(u)}" stroke="var(--ink)" stroke-width="1.2" stroke-dasharray="1 3"/><text class="f halo" x="${W-m.r}" y="${Y(u)-5}" text-anchor="end">umbral de sudestada ${u} km/h</text>`;
-  MODS.forEach((q,j)=>{const v=VH.modelos[q][lug].vel;let d="",on=false;hs.forEach((h,i)=>{if(v[i]==null){on=false;return}d+=(on?"L":"M")+X(i).toFixed(1)+","+Y(v[i]).toFixed(1);on=true});s+=`<path d="${d}" fill="none" stroke="var(--ink)" stroke-width="${j?1.6:2}" stroke-dasharray="${DASH[j]}" stroke-linejoin="round"/>`});
-  MODS.forEach((q,j)=>{const M=VH.modelos[q][lug],y=fx+14+j*(band+4);s+=`<text x="${m.l-6}" y="${y+band-2}" text-anchor="end" style="font-size:10px">${q}</text><rect x="${m.l}" y="${y}" width="${W-m.l-m.r}" height="${band}" rx="3" fill="var(--surface2)"/>`;
+  MODS.forEach((q,j)=>{const v=MM[q].vel;let d="",on=false;hs.forEach((h,i)=>{if(v[i]==null){on=false;return}d+=(on?"L":"M")+X(i).toFixed(1)+","+Y(v[i]).toFixed(1);on=true});s+=`<path d="${d}" fill="none" stroke="var(--ink)" stroke-width="${j?1.6:2}" stroke-dasharray="${DASH[j]}" stroke-linejoin="round"/>`});
+  MODS.forEach((q,j)=>{const M=MM[q],y=fx+14+j*(band+4);s+=`<text x="${m.l-6}" y="${y+band-2}" text-anchor="end" style="font-size:10px">${q}</text><rect x="${m.l}" y="${y}" width="${W-m.l-m.r}" height="${band}" rx="3" fill="var(--surface2)"/>`;
     hs.forEach((h,i)=>{if(esSE(M.dir[i],M.vel[i],u))s+=`<rect x="${X(i)-X(.5)+m.l}" y="${y}" width="${X(1)-m.l+.6}" height="${band}" fill="${cv(lvl(M.vel[i],ESC.viento))}" stroke="var(--ink)" stroke-width=".4"/>`})});
-  hs.forEach((h,i)=>{if(i%3)return;s+=`<rect x="${X(i)-X(1.5)+m.l}" y="${m.t}" width="${X(3)-m.l}" height="${HH-m.t-m.b}" fill="transparent" ${tip(`${ds(h)} ${h.slice(11)} h\n`+MODS.map(q=>{const M=VH.modelos[q][lug];return `${q}: ${M.vel[i]==null?"S/D":n(M.vel[i],0)+" km/h del "+card(M.dir[i])+", ráfagas "+n(M.raf[i],0)}`}).join("\n"))}/>`});
-  return s+`</svg><div class="ley">${MODS.map((q,j)=>`<span><i style="border-top-style:${["solid","dashed","dotted"][j]}"></i>${q}</span>`).join("")}<span>Fondo: escala de viento.</span><span>Franjas de abajo: horas con viento del sudeste sobre el umbral, pintadas según su fuerza.</span></div>`;
+  s+=cursor(m,HH,0)+"</svg>";
+  const pts=hs.map((h,i)=>({x:X(i),y:0,h:`<b>${ds(h)} ${h.slice(11)}</b><span>${MODS.filter(q=>MM[q].vel[i]!=null).map(q=>`${q} ${n(MM[q].vel[i],0)} km/h ${card(MM[q].dir[i])}, ráf. ${n(MM[q].raf[i],0)}`).join(cel?"\n":" · ")}</span>`}));
+  return caja("vie",s,{W,p:pts})+`<div class="ley">${MODS.map((q,j)=>`<span><i style="border-top-style:${["solid","dashed","dotted"][j]}"></i>${q}</span>`).join("")}<span>Fondo: escala de viento.</span><span>Franjas de abajo: horas con viento del sudeste sobre el umbral, pintadas según su fuerza.</span></div>`;
 }
 function vientoMapa(){
   const i=ST.vdia;
@@ -480,7 +529,7 @@ if(D.sud){
   const tb=(k,t)=>`<div class="card"><h3>${t}</h3>${pill({"sin señales":"verde",posible:"amarillo",probable:"naranja"}[D.sud.estado_lugar[k]]).replace(/>[^<]*<\/span>$/,`>${{"sin señales":"Sin señales",posible:"Posible: al menos un modelo la muestra",probable:"Probable: la muestran los tres modelos"}[D.sud.estado_lugar[k]]}</span>`)}<div class="tw"><table class="t"><thead><tr><th>Modelo</th><th>Racha más larga</th><th>Desde</th><th>Ráfaga</th></tr></thead><tbody>${Object.entries(k=="plata"?D.sud.modelos:D.sud.boca).map(([m,x])=>`<tr><td>${m}</td><td>${x.horas} h</td><td>${x.inicio?fd(x.inicio)+" "+x.inicio.slice(11):"-"}</td><td>${x.horas?chip(x.rafaga,ESC.viento,n(x.rafaga,0)+" km/h"):"-"}</td></tr>`).join("")}</tbody></table></div><p class="sub">Viento del este al sur de ${UMB[k]} km/h o más, ${k=="boca"?"en la Boca":"en el Río de la Plata"}. Se marca a partir de 12 horas seguidas.</p></div>`;
   H.push(`<div class="grid">${tb("boca","Sudestada en la Boca")}${tb("plata","Sudestada en el Río de la Plata")}</div>`);
 }
-if(VH)H.push(`<div class="card"><h3>Viento hora por hora</h3><div class="seg" role="group" aria-label="Lugar">${[["boca","Boca del Gualeguaychú"],["plata","Río de la Plata"]].map(([k,t])=>`<button data-vlug="${k}" aria-pressed="${k==ST.vlug}">${t}</button>`).join("")}</div><div id="vhora" class="desl">${vientoHora()}</div><p class="sub">Velocidad media a 10 m según GFS, ECMWF e ICON (los mismos modelos que muestra Windguru). En la Boca el umbral de sudestada es más bajo porque el viento sobre la costa es más débil.</p></div>`);
+if(VH)H.push(`<div class="card"><h3>Viento hora por hora</h3><div class="seg" role="group" aria-label="Lugar">${[["boca","Boca del Gualeguaychú"],["plata","Río de la Plata"]].map(([k,t])=>`<button data-vlug="${k}" aria-pressed="${k==ST.vlug}">${t}</button>`).join("")}</div><div class="gctl">${segs("rv",Object.entries(RV).map(([k,x])=>[k,x[0]]),"rg")}</div><div id="vhora">${vientoHora()}</div><p class="sub">Velocidad media a 10 m según GFS, ECMWF e ICON (los mismos modelos que muestra Windguru). En la Boca el umbral de sudestada es más bajo porque el viento sobre la costa es más débil.</p></div>`);
 H.push(`<div class="grid g23">`);
 if(VR&&G)H.push(`<div class="card"><h3>Viento en la región</h3><div class="seg" role="group" aria-label="Día">${VR.fechas.map((f,i)=>i?`<button data-vdia="${i}" aria-pressed="${i==ST.vdia}">${i==1?"Hoy":ds(f)}</button>`:"").join("")}</div><div id="vmapa">${vientoMapa()}</div></div>`);
 H.push(`<div class="card"><h3>Windguru: Boca del Gualeguaychú</h3><p class="sub">Pronóstico del spot 70821, el que se usa para ver la sudestada en la Boca.</p><div class="wg" id="wg"></div><p style="margin-top:8px"><a href="https://www.windguru.cz/70821" target="_blank" rel="noopener">Abrir en Windguru ↗</a></p><p class="sub">Si el cuadro no aparece, es porque Windguru no cargó (sin internet o bloqueado): usá el enlace.</p></div></div></section>`);
@@ -509,7 +558,7 @@ if(AC){const A=AC,META=21,LL=A.lluvia,todos=["ciudad","boca"].flatMap(l=>["corto
   <div class="grid ahero"><div class="card averd"><svg viewBox="0 0 120 120" role="img" aria-label="${A.dias} de ${META} días comparados"><circle cx="60" cy="60" r="50" fill="none" stroke="var(--line)" stroke-width="11"/>${A.dias?`<circle cx="60" cy="60" r="50" fill="none" stroke="${col}" stroke-width="11" stroke-linecap="round" pathLength="100" stroke-dasharray="${Math.min(100,A.dias/META*100)} 100" transform="rotate(-90 60 60)"/>`:""}<text x="60" y="66" text-anchor="middle" class="g">${A.dias}</text><text x="60" y="84" text-anchor="middle">${ya?"días":`de ${META} días`}</text></svg>
   <div><p class="sub z">¿Se puede confiar?</p><p class="tit">${!ya?"Todavía no se sabe":bien?"Viene acertando":"Todavía no es confiable"}</p><p class="z">${!ya?`Faltan ${dd2(META-A.dias)} de comparación para poder decirlo.`:bien?"Cumple las tres condiciones. Mirá también cómo le va con el río alto.":`Le falta: ${[okR?"":"caer dentro del rango",okL?"":"no errar siempre para el mismo lado"].filter(Boolean).join(" y ")}.`}</p></div></div>
   <div class="card"><h3>Qué tiene que cumplir</h3><p class="sub z">Suma la ciudad y la Boca.${ya?"":" Se evalúa a los 21 días."}</p><ul class="acond">${cond(ya||null,"21 días comparados",`${A.dias} de ${META}`,`<div class="abar" style="--c:var(--ink)"><i style="width:${pct(A.dias/META)}"></i></div>`)}${cond(ya?okR:null,"Dentro del rango, 8 de cada 10",N?`${s("dentro")} de ${N}`:"sin casos",`<div class="abar meta" style="--c:var(--ink)"><i style="width:${pct(en)}"></i></div>`)}${cond(ya?okL:null,"Sin errar siempre para el mismo lado",N?`${s("sube")} más alto, ${s("baja")} más bajo`:"sin casos",`<div class="abar dos"><i style="width:${pct(up)}"></i><i style="width:${pct(dn)}"></i></div>`)}</ul></div></div>
-  ${segs("acl",[["ciudad","Ciudad"],["boca","Boca"]]).replace('class="seg"','class="seg alug" aria-label="Lugar"')}<div id="acp">${acLugar()}</div>
+  ${segs("acl",[["ciudad","Ciudad"],["boca","Boca"]]).replace('class="seg "','class="seg alug" aria-label="Lugar"')}<div id="acp">${acLugar()}</div>
   <div class="card"><h3>Lluvia prevista contra lluvia caída</h3><p class="sub">Sirve para saber si un error del río vino de un mal pronóstico de lluvia.</p>
   ${ll.length?`<div class="allu">${ll.map(x=>`<div class="tramo"><b>${ds(x.fecha)}</b> <span class="sub">pronóstico de ${dd2(x.h)} antes</span>${[["Previsto",x.previsto,"pr"],["Cayó",x.real,""]].map(([t,v,k])=>`<div class="b"><span>${t}</span><div class="bar"><div class="${k}" style="--c:var(--water);width:${pct(v/mxl)}"></div></div><b class="mm">${n(v,0)} mm</b></div>`).join("")}</div>`).join("")}</div>
   <div class="arow">${[["1 a 3 días antes",LL.corto],["4 a 7 días antes",LL.largo]].map(([t,g])=>`<p><b>${t}:</b> ${g?`error medio de ${n(g.error,0)} mm. ${acTend(g,ul)}.`:"todavía sin casos."}</p>`).join("")}</div>
@@ -568,9 +617,14 @@ document.addEventListener("click",e=>{
   const l=e.target.closest(".tile");if(l){elegir("alt",l.dataset.alt);if(location.hash=="#alturas")ir()}
   const n=e.target.closest("nav a");if(n&&n.hash==location.hash)scrollTo({top:0});
   const b=e.target.closest(".seg button");if(b)for(const k in ST)if(b.dataset[k]!=null)elegir(k,b.dataset[k])});
-const PINTA={acl:["acp",()=>acLugar()],acd:["acg",()=>acDia()],alt:["galt",()=>alturaMed()],pgm:["mgm",()=>mapa(ST.pgm)],pgp:["mgp",()=>mapa(ST.pgp)],perm:["mum",()=>mapaLluvia(ST.perm)],perp:["mup",()=>mapaLluvia(ST.perp)],vlug:["vhora",()=>vientoHora()],vdia:["vmapa",()=>vientoMapa()]};
-function elegir(k,v){ST[k]=k=="vdia"?+v:v;document.querySelectorAll(`.seg button[data-${k}]`).forEach(x=>x.setAttribute("aria-pressed",x.dataset[k]==v));
-  const [el,f]=PINTA[k];document.getElementById(el).innerHTML=f();const t=document.getElementById("l"+k);if(t)t.textContent=PER[ST[k]].larga}
+const PINTA={acl:["acp",()=>acLugar()],acd:["acg",()=>acDia()],alt:["galt",()=>alturaMed()],ralt:["galt",()=>alturaMed()],zoom:["galt",()=>alturaMed()],rp:["gp-ciudad",()=>alturaPre("ciudad")],rv:["vhora",()=>vientoHora()],pgm:["mgm",()=>mapa(ST.pgm)],pgp:["mgp",()=>mapa(ST.pgp)],perm:["mum",()=>mapaLluvia(ST.perm)],perp:["mup",()=>mapaLluvia(ST.perp)],vlug:["vhora",()=>vientoHora()],vdia:["vmapa",()=>vientoMapa()]};
+const GUARDA=["alt","ralt","zoom","rp","rv"];
+function elegir(k,v){if(GUARDA.includes(k))try{sessionStorage[k]=v}catch{}
+  ST[k]=k=="vdia"?+v:v;document.querySelectorAll(`.seg button[data-${k}]`).forEach(x=>x.setAttribute("aria-pressed",x.dataset[k]==v));
+  const [el,f]=PINTA[k];document.getElementById(el).innerHTML=f();if(k=="rp")document.getElementById("gp-boca").innerHTML=alturaPre("boca");const t=document.getElementById("l"+k);if(t)t.textContent=PER[ST[k]].larga}
+for(const ev of ["pointermove","pointerdown"])document.addEventListener(ev,e=>{const w=e.target.closest?.(".gw");document.querySelectorAll(".gw.on").forEach(x=>{if(x!=w)soltar(x)});
+  if(w){const r=w.querySelector("svg").getBoundingClientRect();leer(w,(e.clientX-r.left)/r.width*GR[w.dataset.g].W)}});
+document.addEventListener("keydown",e=>{const w=e.target.closest?.(".gw"),d={ArrowLeft:-1,ArrowRight:1}[e.key];if(w&&d){e.preventDefault();const g=GR[w.dataset.g];marcar(w,w.classList.contains("on")?g.i+d:g.p.length-1)}});
 const tp=document.getElementById("tip");
 for(const ev of ["pointermove","pointerdown"])document.addEventListener(ev,e=>{const t=e.target.closest?.("[data-t]");if(!t){tp.style.display="none";return}
   tp.textContent=tips[t.dataset.t];tp.style.display="block";tp.style.left=Math.min(e.clientX+14,innerWidth-tp.offsetWidth-8)+"px";tp.style.top=Math.max(8,Math.min(e.clientY+14,innerHeight-tp.offsetHeight-8))+"px"});

@@ -1055,6 +1055,17 @@ def viento_horario(pron):
                                               for lug, p in (("boca", 0), ("plata", 1))} for m, nom in MODELOS.items()}}
 
 
+def historia(con):
+    """Alturas del último año para los gráficos: todas las lecturas de los últimos 35 días y, antes, el máximo de cada día."""
+    hoy = ahora().date()
+    a, b = dia(hoy - timedelta(days=366)), dia(hoy - timedelta(days=35))
+    sal = {l: con.execute("""select substr(t,1,10)||'T12:00', round(max(v),2) from alturas where lugar=? and t>=? and t<? group by substr(t,1,10)
+        union all select t, round(v,2) from alturas where lugar=? and t>=? order by 1""", (l, a, b, l, b)).fetchall()
+        for l in ("ciudad", "boca", "concordia", "concepcion")}
+    return {"series": sal, "diario_hasta": b,
+            "municipal_desde": con.execute("select min(t) from lecturas where fuente='muni'").fetchone()[0]}
+
+
 def resumen_suelo(datos, pred):
     """Suelo de cada cuenca, con su puesto en el historial, para el panel."""
     s = datos["suelo"]
@@ -1097,6 +1108,7 @@ def main():
             print(f"[aprendizaje] {type(e).__name__}: {e}", file=sys.stderr)
     aviso = "omitido" if "--sin-avisos" in sys.argv else telegram(con, datos, pred, alerta, estado)
     medidos = con.execute("select desde, hasta, fecha, altura, dias from traslados order by fecha desc limit 8").fetchall()
+    his = historia(con)
     con.close()
     txt = mensaje(datos, pred, alerta, estado)
     pna = datos["prefectura"]
@@ -1107,7 +1119,7 @@ def main():
             x.update(v24=variacion(x["obs"], 24), v48=variacion(x["obs"], 48),
                      obs=[o for o in x["obs"] if o[0] >= desde] or x["obs"][-1:])
     pron = datos["pronostico"]
-    panel = {"generado": ahora().isoformat(timespec="minutes"), "alerta": alerta, "alturas": pna, "pred": pred,
+    panel = {"generado": ahora().isoformat(timespec="minutes"), "alerta": alerta, "alturas": pna, "historia": his, "pred": pred,
              "lluvia": lluvia, "cuenca": {MODELOS[m]: v for m, v in pron["cuenca"].items()} if pron else None,
              "glofas": datos["glofas"], "sud": sud, "salto": datos["salto"], "comunicado": datos["comunicado"], "smn": datos["smn"], "arriba": datos["arriba"], "medidores": datos["medidores"], "esc_med": MED["escala"], "apartadas": datos["apartadas"], "ina": datos["ina"], "fuentes": estado,
              "aciertos": ac, "aprendizaje": apr, "suelo": resumen_suelo(datos, pred),

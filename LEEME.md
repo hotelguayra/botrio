@@ -100,6 +100,12 @@ Tiene tres pantallas, iguales en PC y celular (en el celular, con los botones de
   y el cuadro oficial de Windguru del spot 70821 (Boca), que se carga en el navegador.
 - **Sudestada:** se busca en el Río de la Plata (30 km/h) y en la Boca (17 km/h, `sudestada_boca_kmh`), 12 horas seguidas.
 
+## Gráficos con rango elegible
+- **Alturas medidas:** 24 h, 3, 7 y 30 días o 1 año, con la escala hasta el alerta o acercada. Muestra cambio, mínimo y máximo del período y una tabla.
+  `historia` (en `bot.py`) manda todas las lecturas de los últimos 35 días y, antes, el máximo de cada día.
+- **Predicción de alturas:** próximos 2, 4 o 7 días. **Viento:** 24 h, 48 h, 4 u 8 días.
+- Cada dato se lee deslizando el dedo, con el mouse o con las flechas del teclado. Lo elegido se conserva mientras la pestaña siga abierta.
+
 ## Colores del panel
 Una sola escala para todo: **verde** (poco o normal), **amarillo**, **naranja**, **rojo** (mucho) y **violeta** (extremo); gris es sin dato.
 El viento sigue a Windguru (cortes en 28, 39, 48 y 57 km/h, unos 15, 21, 26 y 31 nudos) y la lluvia de un día a Hidráulica
