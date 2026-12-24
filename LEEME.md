@@ -60,6 +60,21 @@ vuelve al modelo de siempre. La Ruta 14 solo se muestra. Se corre después de `e
 - Guarda desde el 22/12/2026 el primer pronóstico de lluvia de cada día por estación (tabla `lluvia_prevista`), en días de 9 a 9 h como mide
   Hidráulica, y lo compara con lo que cayó. Es un registro: todavía no corrige la predicción.
 
+## Diario del bot (`diario.py`)
+- **Con qué predijo:** la tabla `entradas` guarda dos fotos por día (la primera desde las 9 h y la última) con lluvia, viento y caudal de cada
+  pronóstico, alturas usadas, corrección, fuentes caídas y versión del modelo.
+- **Qué pasó:** la tabla `diario` anota cada día terminado: máximo, errores de 1 a 7 días antes, causa probable, pronóstico más acertado, lluvia,
+  eventos y fallas. Los últimos 4 días se rehacen porque la lluvia medida llega tarde. Se ve en **Más**, "Qué aprendió".
+- **Mejoras en prueba** (tabla `pruebas`): dar más peso al pronóstico que acierta, corregir la lluvia prevista y ajustar el ancho del rango (8 de
+  cada 10 adentro). Se calculan sin mostrarse. Cada una pasa a usarse sola con 30 días comparados, si acierta más y no empeora con río
+  alto, y vuelve atrás sola si empeora. A menos de 1 m del alerta, además, pide 5 días comparados con río alto y nunca baja la predicción.
+- Si el diario falla, la predicción sale igual.
+
+## Copias del historial (`respaldo.py`)
+- Si no se puede leer la rama `datos`, la corrida se frena. Antes de subir se controla que el historial no esté dañado ni haya perdido registros.
+- La rama `respaldo` tiene una copia por día (30) y una por mes (todas).
+- **Recuperar una copia:** bajar el `.sqlite.gz` de la rama `respaldo`, descomprimirlo y subirlo a la rama `datos` como `historial.sqlite`.
+
 ## Los dos medidores (`unir_alturas` en `bot.py`, `escala` en `aprender.py`)
 - En la ciudad y la Boca manda la Municipalidad (cada hora): es lo que se muestra, lo que se compara y la escala de la predicción.
   Prefectura o el INA solo cubren los días sin lecturas municipales. La tabla `lecturas` guarda cada fuente por separado.

@@ -13,6 +13,7 @@ BASE = Path(__file__).resolve().parent
 DATOS = BASE / "datos"
 CACHE = DATOS / "cache"
 import aprender
+import diario
 from modelo import tiempos
 
 TZ = timezone(timedelta(hours=-3))
@@ -668,7 +669,7 @@ def chance(q, falta):
     return .03 if falta < q[-1] + .3 else 0
 
 
-def predecir(datos, modelo, ajustes=None):
+def predecir(datos, modelo, ajustes=None, mejoras=None):
     pna, pron, glo = datos["prefectura"], datos["pronostico"], datos["glofas"]
     ult = {k: {} for k in pna}
     for k, v in pna.items():
@@ -742,6 +743,7 @@ def predecir(datos, modelo, ajustes=None):
         return SUELO["factor_ciudad"].get(str(h), 1.) if ll >= SUELO["lluvia_mm"] else 1.
 
     sal, med_x, con_med = {}, medidores(), []
+    detalle, pruebas = {}, []
     for lugar in ("ciudad", "boca"):
         al, fil = pna[lugar]["alerta"], []
         esc_l = pna[lugar].get("escala") or {"dif": 0, "extra": 0}
@@ -765,8 +767,25 @@ def predecir(datos, modelo, ajustes=None):
             res, cen = {k: p + c for k, p in res.items()}, cen + c      # lo aprendido de los errores recientes
             err = lambda p: M["err"]["bajo" if p < al - 1 else "medio" if p < al - .4 else "alto"]["q"]
             lo, hi, f = min(res.values()), max(res.values()), ancho(lugar, h)
-            fil.append({"fecha": D(h), "central": round(cen, 2), "min": round(lo + f * err(lo)[1], 2),
-                        "max": round(hi + f * err(hi)[5], 2), "ancho": f, "mae": M["mae"], "extrapola": extra,
+            lo, hi = lo + f * err(lo)[1], hi + f * err(hi)[5]
+            # Para el diario: altura según cada pronóstico y metros que aporta la lluvia que falta caer
+            por, agua = {m: res[m, "mediana"] for m in MODELOS}, {"corto": 0., "largo": 0.}
+            for j, dias in ((18, range(h - 1, h + 1)), (19, range(h - 4, h - 1))):
+                for n in dias:
+                    if n >= 1:
+                        mm = sum(completar(pron["cuenca"], m, D(n)) for m in MODELOS) / len(MODELOS)
+                        agua[diario.tramo(n)] += mm / 50 / M["desvio"][j] * M["coef"][j]
+            detalle.setdefault(lugar, {})[D(h)] = {"h": h, "pronosticos": {m: round(v, 3) for m, v in por.items()},
+                "lluvia": {k: round(v, 3) for k, v in agua.items()}, "central": round(cen, 3), "min": round(lo, 3), "max": round(hi, 3),
+                "crudo": round(crudo, 3), "ajuste": round(c, 3), "ancho": f}
+            if mejoras:
+                var, corre, k = diario.variantes(mejoras, lugar, h, cen, lo, hi, por, agua)
+                pruebas += [(lugar, D(h), n, h, *(round(y, 3) for y in v)) for n, v in var.items()]
+                if corre or k != 1:                  # solo con mejoras aprobadas
+                    lo, hi = cen + corre - k * (cen - lo), cen + corre + k * (hi - cen)
+                    cen, res = cen + corre, {q: p + corre for q, p in res.items()}
+            fil.append({"fecha": D(h), "central": round(cen, 2), "min": round(lo, 2),
+                        "max": round(hi, 2), "ancho": f, "mae": M["mae"], "extrapola": extra,
                         "modelo": round(crudo, 2), "ajuste": round(c, 2), "suma": round(suma, 3),
                         "chance": round(sum(chance(err(p), al - p) for p in res.values()) / len(res), 2)})
         sal[lugar] = fil
@@ -779,7 +798,13 @@ def predecir(datos, modelo, ajustes=None):
                         glo["mediana" if n > 0 else "control"].get(D(n)) or glo["control"][D(n)]))
         except (KeyError, ValueError):
             continue                                 # el viento guarda pocos días hacia atrás
-    return {"base": dia(base), "dias": sal, "interpolados": interp, "factores": fac, "medidores": con_med}
+    red = lambda x: {d: round(v, 3) for d, v in x.items() if v is not None and d >= D(-7)}
+    entradas = {"detalle": detalle, "cuenca": {m: red(v) for m, v in pron["cuenca"].items()},
+                "viento": {k: {m: red(v) for m, v in x.items()} for k, x in viento.items()}, "caudal": {k: red(v) for k, v in glo.items()},
+                "niveles": {k: red(u) for k, u in ult.items()}, "medidores": med_x, "suelo": ((datos.get("suelo") or {}).get("propia") or {}).get(D(0)),
+                "libres": red({t[:10]: x for t, x in ((datos.get("arriba") or {}).get("libres") or {"obs": []})["obs"]}),
+                "escala": {l: pna[l].get("escala") for l in sal}, "modelos_medidores": con_med}
+    return {"base": dia(base), "dias": sal, "interpolados": interp, "factores": fac, "medidores": con_med, "entradas": entradas, "pruebas": pruebas}
 
 
 # ---------------------------------------------------------------- análisis
@@ -1107,20 +1132,37 @@ def main():
     modelo = json.loads((BASE / "modelo" / "modelo.json").read_text())
     con = sqlite3.connect(DATOS / "historial.sqlite")
     guardar_alturas(con, datos)
-    hoy, aj, pred = dia(ahora().date()), None, None
+    hoy, aj, pred, mej = dia(ahora().date()), None, None, None
+    niveles = {l: NIVELES_PNA[l][0] for l in aprender.LUGARES}
+    try:
+        diario.tablas(con)
+        mej = diario.preparar(con, hoy, niveles, MODELOS)
+    except Exception as e:                           # el diario nunca frena la predicción
+        print(f"[mejoras] {type(e).__name__}: {e}", file=sys.stderr)
     try:
         aj = aprender.ajustes(con, hoy, {l: datos["prefectura"][l]["escala"]["extra"] for l in aprender.LUGARES} if datos["prefectura"] else {})
     except Exception as e:                           # sin corrección, pero con predicción
         print(f"[aprendizaje] {type(e).__name__}: {e}", file=sys.stderr)
     if datos["prefectura"] and datos["pronostico"] and datos["glofas"]:
         try:
-            pred = predecir(datos, modelo, aj)
+            pred = predecir(datos, modelo, aj, mej)
         except Exception as e:
             print(f"[prediccion] {type(e).__name__}: {e}", file=sys.stderr)
     sud = sudestada(datos["pronostico"]) if datos["pronostico"] else None
     lluvia = lluvia_estaciones(datos)
     alerta = evaluar(datos, pred, lluvia, sud)
+    entradas, pruebas = (pred.pop("entradas"), pred.pop("pruebas")) if pred else (None, [])
     guardar(con, datos, pred, alerta)
+    dia_a_dia = None
+    try:
+        diario.anotar(con, ahora(), entradas, pruebas, pred and pred["base"], datos, estado, MODELOS, ESTACIONES,
+                      {"plata": (1, CFG["sudestada_kmh"]), "boca": (0, CFG["sudestada_boca_kmh"])})
+        diario.cerrar(con, hoy, {**modelo, **MED}, niveles, {l: NIVELES_PNA[l][1] for l in niveles}, SUELO["umbral_mojado"],
+                      CFG["sudestada_horas"], CFG["concepcion_alto"], MODELOS)
+        dia_a_dia = diario.resumen(con, hoy, mej, estado)
+    except Exception as e:
+        con.rollback()
+        print(f"[diario] {type(e).__name__}: {e}", file=sys.stderr)
     try:
         lluvia["dias"] = lluvia_por_dia(con, estado["lluvia"]["estado"] == "ok")
     except Exception as e:
@@ -1131,7 +1173,7 @@ def main():
     except Exception as e:
         print(f"[previstas] {type(e).__name__}: {e}", file=sys.stderr)
     try:
-        ac = aprender.aciertos(con, hoy, {l: NIVELES_PNA[l][0] for l in aprender.LUGARES})
+        ac = aprender.aciertos(con, hoy, niveles)
     except Exception as e:
         print(f"[aciertos] {type(e).__name__}: {e}", file=sys.stderr)
     if aj:
@@ -1157,7 +1199,7 @@ def main():
     panel = {"generado": ahora().isoformat(timespec="minutes"), "alerta": alerta, "alturas": pna, "historia": his, "pred": pred,
              "lluvia": lluvia, "cuenca": {MODELOS[m]: v for m, v in pron["cuenca"].items()} if pron else None,
              "glofas": datos["glofas"], "sud": sud, "salto": datos["salto"], "comunicado": datos["comunicado"], "smn": datos["smn"], "arriba": datos["arriba"], "medidores": datos["medidores"], "esc_med": MED["escala"], "apartadas": datos["apartadas"], "ina": datos["ina"], "fuentes": estado,
-             "aciertos": ac, "previstas": pre, "aprendizaje": apr, "suelo": resumen_suelo(datos, pred),
+             "aciertos": ac, "previstas": pre, "aprendizaje": apr, "diario": dia_a_dia, "suelo": resumen_suelo(datos, pred),
              "tiempos": {"tramos": SUELO["tiempos"], "medidos": medidos}, "umbrales": CFG["umbrales"],
              "uruguay": {"geo": GEO_URUGUAY, "lluvia": datos["lluvia_uruguay"]},
              "viento_region": datos["viento_region"], "viento_obs": datos["viento_obs"], "viento_hora": viento_horario(pron),

@@ -27,10 +27,16 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
       - name: Recuperar historial
         run: |
-          if git ls-remote --exit-code origin refs/heads/datos >/dev/null; then
-            git fetch --depth 1 origin datos
-            mkdir -p datos && git archive FETCH_HEAD | tar -x -C datos
-          fi
+          set -o pipefail
+          # Sin historial no se sigue: empezar de cero pisaría lo guardado. Para recuperarlo, ver LEEME.md, "Copias del historial"
+          for i in 1 2 3; do
+            git fetch --depth 1 origin datos && break
+            [ $i = 3 ] && { echo "::error::No se pudo leer el historial (rama datos)"; exit 1; }
+            sleep 15
+          done
+          echo "DATOS_SHA=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_ENV"
+          mkdir -p datos && git archive FETCH_HEAD | tar -x -C datos
+          cp datos/historial.sqlite "$RUNNER_TEMP/previo.sqlite"
       - name: Actualizar panel y avisar
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
@@ -40,12 +46,34 @@ jobs:
           mkdir sitio && cp panel.html sitio/index.html && cp web/* sitio/
       - name: Guardar historial
         run: |
+          python respaldo.py verificar "$RUNNER_TEMP/previo.sqlite" datos/historial.sqlite
           url=$(git remote get-url origin)
           auth=$(git config --get http.https://github.com/.extraheader)
           cd datos && rm -rf .git && git init -q -b datos
           git -c user.name=bot -c user.email=bot@users.noreply.github.com add -A
           git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm "Historial"
-          git -c http.https://github.com/.extraheader="$auth" push -qf "$url" datos
+          git -c http.https://github.com/.extraheader="$auth" push -q --force-with-lease="refs/heads/datos:$DATOS_SHA" "$url" datos
+      - name: Copia diaria del historial
+        continue-on-error: true                    # si falla, se reintenta en la próxima corrida
+        run: |
+          set -o pipefail
+          url=$(git remote get-url origin)
+          auth=$(git config --get http.https://github.com/.extraheader)
+          c="$RUNNER_TEMP/respaldo"; mkdir -p "$c"; previo=""; rc=0
+          git ls-remote --exit-code origin refs/heads/respaldo >/dev/null || rc=$?
+          if [ $rc = 0 ]; then
+            git fetch -q --depth 1 origin respaldo
+            previo=$(git rev-parse FETCH_HEAD)
+            git archive FETCH_HEAD | tar -x -C "$c"
+          elif [ $rc != 2 ]; then                  # 2: la rama todavía no existe
+            exit 1
+          fi
+          [ -f "$c/diario-$(TZ=America/Argentina/Buenos_Aires date +%F).sqlite.gz" ] && exit 0
+          python respaldo.py copiar datos/historial.sqlite "$c"
+          cd "$c" && git init -q -b respaldo
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com add -A
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm "Copias del historial"
+          git -c http.https://github.com/.extraheader="$auth" push -q --force-with-lease="refs/heads/respaldo:$previo" "$url" respaldo
       - uses: actions/upload-pages-artifact@v3
         with:
           path: sitio
