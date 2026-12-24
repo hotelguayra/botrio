@@ -55,7 +55,7 @@ vuelve al modelo de siempre. La Ruta 14 solo se muestra. Se corre después de `e
 - Aprende solo la versión online, con el historial unificado (el de la PC se sumó el 22/12/2026).
 
 ## Aciertos del bot (`aprender.aciertos`)
-- Sección en **Más**, con selector de ciudad o Boca y un gráfico por día (rango previsto contra altura medida): compara la última predicción de cada día, ya corregida, con el máximo medido. Separa 1 a 3 días, 4 a 7 días y río
+- En **Más**, con selector de ciudad o Boca: compara la última predicción de cada día, ya corregida, con el máximo medido. Separa 1 a 3 días, 4 a 7 días y río
   alto (desde 1 m por debajo del alerta). Para confiar pide 21 días comparados, 8 de cada 10 dentro del rango y no errar siempre para el mismo lado.
 - Guarda desde el 22/12/2026 el primer pronóstico de lluvia de cada día por estación (tabla `lluvia_prevista`), en días de 9 a 9 h como mide
   Hidráulica, y lo compara con lo que cayó. Es un registro: todavía no corrige la predicción.
@@ -87,7 +87,9 @@ Tiene tres pantallas, iguales en PC y celular (en el celular, con los botones de
 - **Ahora:** solo datos medidos, con la hora de cada lectura: alturas, lluvia caída y viento del aeropuerto de Gualeguaychú (METAR SAAG).
   Lo único previsto es el aviso de arriba y el viento de los próximos días en la Boca, marcados "Previsto" y con borde punteado.
 - **Predicción:** alturas, lluvia, caudal, viento y sudestada de los próximos días.
-- **Más:** aciertos del bot, suelo, tiempos entre puertos, aprendizaje, confianza, fuentes y colores.
+- **Más:** cuatro partes con índice: lo que dijo y lo que fue, si se puede confiar, el agua que viene, y colores y fuentes.
+  Rosa: el bot predijo más bajo; azul: más alto; gris: casi justo (5 cm o menos). "La creciente y lo que proyecta" compara lo medido
+  con la proyección completa de un día anterior a elección (últimos 35 días, `aprender.previstas`).
 
 - **Alturas de la ciudad y la Boca:** lectura horaria de la Municipalidad (gualeguaychu.gov.ar/alturadelrio, Puerto Local
   y Puerto Boca, últimos 3 días). Prefectura aporta el historial más largo, los niveles de alerta y evacuación y los puertos

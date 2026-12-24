@@ -56,6 +56,18 @@ def verificadas(con, hoy):
     return sal
 
 
+def previstas(con, hoy, dias=35):
+    """Lo que el bot mostró, completo: la última predicción de cada día de emisión, con sus 7 días. No se borra al pasar el
+    tiempo, para compararla con lo que pasó. h: días de anticipación."""
+    d0, sal = (date.fromisoformat(hoy) - timedelta(days=dias)).isoformat(), {l: [] for l in LUGARES}
+    for l, b, t, f, cen, mi, ma in con.execute("""select p.lugar, p.base, p.emitida, p.fecha, p.central, p.minimo, p.maximo from predicciones p
+            join (select base b, max(emitida) e from predicciones group by base) u on u.b=p.base and u.e=p.emitida
+            where p.base>=? order by p.fecha, p.base""", (d0,)):
+        sal[l].append({"base": b, "emitida": t, "fecha": f, "h": (date.fromisoformat(f) - date.fromisoformat(b)).days,
+                       "central": cen, "min": mi, "max": ma})
+    return sal
+
+
 TRAMOS = {"corto": (1, 3), "largo": (4, 7)}           # días de anticipación
 
 

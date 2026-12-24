@@ -1094,7 +1094,11 @@ def main():
     lluvia = lluvia_estaciones(datos)
     alerta = evaluar(datos, pred, lluvia, sud)
     guardar(con, datos, pred, alerta)
-    ac = apr = None
+    ac = apr = pre = None
+    try:
+        pre = aprender.previstas(con, hoy)
+    except Exception as e:
+        print(f"[previstas] {type(e).__name__}: {e}", file=sys.stderr)
     try:
         ac = aprender.aciertos(con, hoy, {l: NIVELES_PNA[l][0] for l in aprender.LUGARES})
     except Exception as e:
@@ -1122,7 +1126,7 @@ def main():
     panel = {"generado": ahora().isoformat(timespec="minutes"), "alerta": alerta, "alturas": pna, "historia": his, "pred": pred,
              "lluvia": lluvia, "cuenca": {MODELOS[m]: v for m, v in pron["cuenca"].items()} if pron else None,
              "glofas": datos["glofas"], "sud": sud, "salto": datos["salto"], "comunicado": datos["comunicado"], "smn": datos["smn"], "arriba": datos["arriba"], "medidores": datos["medidores"], "esc_med": MED["escala"], "apartadas": datos["apartadas"], "ina": datos["ina"], "fuentes": estado,
-             "aciertos": ac, "aprendizaje": apr, "suelo": resumen_suelo(datos, pred),
+             "aciertos": ac, "previstas": pre, "aprendizaje": apr, "suelo": resumen_suelo(datos, pred),
              "tiempos": {"tramos": SUELO["tiempos"], "medidos": medidos}, "umbrales": CFG["umbrales"],
              "uruguay": {"geo": GEO_URUGUAY, "lluvia": datos["lluvia_uruguay"]},
              "viento_region": datos["viento_region"], "viento_obs": datos["viento_obs"], "viento_hora": viento_horario(pron),
