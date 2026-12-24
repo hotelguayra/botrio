@@ -102,6 +102,8 @@ Tiene tres pantallas, iguales en PC y celular (en el celular, con los botones de
   y el cuadro oficial de Windguru del spot 70821 (Boca), que se carga en el navegador.
 - **Sudestada:** se busca en el Río de la Plata (30 km/h) y en la Boca (17 km/h, `sudestada_boca_kmh`), 12 horas seguidas.
 
+En el celular cada pantalla se divide en pestañas fijas arriba (`SUB` en `plantilla.html`) y las tablas largas van plegadas. En PC se ve todo seguido.
+
 ## Gráficos con rango elegible
 - **Alturas medidas:** 24 h, 3, 7 y 30 días o 1 año, con la escala hasta el alerta o acercada. Muestra cambio, mínimo y máximo del período y una tabla.
   `historia` (en `bot.py`) manda todas las lecturas de los últimos 35 días y, antes, el máximo de cada día.

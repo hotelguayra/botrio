@@ -167,13 +167,21 @@ h2 .real,h2 .prv,h1 .real,h1 .prv{vertical-align:4px;margin-left:6px}
  .seg{display:flex}.seg button{flex:1 1 auto;min-height:42px}.dt{display:none}.dl{display:block}.desl>svg{min-width:860px}
  .lld{margin-right:-14px}.lld th,.lld td{height:34px;min-width:42px}.lld tr>:first-child{white-space:normal;line-height:1.15;font-size:.82rem}.lld{--nw:106px}.lld .tot{min-width:66px}
  .t th,.t td{padding:8px 5px}.t th:first-child,.t td:first-child{white-space:normal}.seg button{padding:5px 5px;font-size:.82rem}.t.ap{font-size:.82rem}.t.ap th,.t.ap td{padding:8px 2px}}
+/* celular: cada pantalla en pestañas por tema; se ve una a la vez */
+#sub{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:0 12px 8px;scroll-padding:0 40px}#sub[hidden]{display:none}#sub::-webkit-scrollbar{display:none}
+#sub a{flex:1 0 auto;display:flex;align-items:center;justify-content:center;min-height:42px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);text-decoration:none;font-size:.88rem;font-weight:600;white-space:nowrap}
+#sub a[aria-current=true]{background:var(--ink);border-color:var(--ink);color:var(--page)}@media(max-width:380px){#sub{gap:4px;padding-left:8px;padding-right:8px}#sub a{padding:0 8px;font-size:.82rem}}#sub a:focus-visible{outline:2px solid var(--link);outline-offset:1px}
+.mas-cel{display:none}
+.cel{scroll-padding-top:112px}.cel [data-tab][hidden]{display:none!important}.cel .indice,.cel #v-mas>h1,.cel .num2,.cel h1+.sub{display:none}.cel .vista>:not([hidden]){margin-top:0}.cel .vista>:not([hidden])~:not([hidden]){margin-top:16px}.cel .parte+.parte{border:0;padding-top:0}
+.cel .mas-cel{display:flex;align-items:center;justify-content:space-between;min-height:44px;margin:8px 0 -8px;border-top:1px solid var(--line);font-weight:600;text-decoration:none}
+.cel .pleg>summary{justify-content:space-between;margin:-8px 0;font-size:1rem}.cel .pleg>summary::before{display:none}.cel .pleg>summary::after{content:"";flex:none;width:9px;height:9px;margin:0 4px 4px 12px;border:solid var(--ink2);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .15s}.cel .pleg[open]>summary::after{transform:rotate(-135deg);margin-bottom:-4px}.cel .pleg>summary h3{margin:0}.cel .pleg[open]>summary{margin-bottom:0}
 @media(max-width:700px){.kpre b{white-space:nowrap}}
 @media(max-width:380px){.card{padding:14px 11px}.t{font-size:.84rem}.t th,.t td{padding:8px 3px}.t .ch{padding-left:5px;padding-right:5px}.seg button{padding:5px 3px;font-size:.77rem}.seg.rg button{font-size:.82rem}.dch{font-size:.82rem;padding:2px 6px}}
 </style>
 </head>
 <body>
 <header><div class="hd"><div class="t" id="ht">Río Gualeguaychú</div><span class="act" id="act"></span><nav aria-label="Pantallas">
-<a href="#ahora" data-v="ahora"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9c2 0 2-2 4.5-2S10 9 12 9s2.5-2 4.5-2S19 9 21 9M3 16c2 0 2-2 4.5-2s2.5 2 4.5 2 2.5-2 4.5-2 2.5 2 4.5 2"/></svg>Ahora</a><a href="#prediccion" data-v="pred"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18l5-6 4 3" /><path d="M13 15l7-9" stroke-dasharray="2.5 3.5"/><path d="M15 6h5v5"/></svg>Predicción</a><a href="#mas" data-v="mas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg>Más</a></nav></div></header>
+<a href="#ahora" data-v="ahora"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9c2 0 2-2 4.5-2S10 9 12 9s2.5-2 4.5-2S19 9 21 9M3 16c2 0 2-2 4.5-2s2.5 2 4.5 2 2.5-2 4.5-2 2.5 2 4.5 2"/></svg>Ahora</a><a href="#prediccion" data-v="pred"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18l5-6 4 3" /><path d="M13 15l7-9" stroke-dasharray="2.5 3.5"/><path d="M15 6h5v5"/></svg>Predicción</a><a href="#mas" data-v="mas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg>Más</a></nav></div><div id="sub" role="navigation" aria-label="Temas de esta pantalla" hidden></div></header>
 <main id="m"></main>
 <div id="tip" role="status"></div>
 <script>
@@ -266,7 +274,7 @@ function tarjetaLluvia(){const L=lluviaCuenca,c=F.filter(f=>f.o24!=null).sort((a
   if(!c.length)return `<div class="card"><div class="cab"><h3>Lluvia en la cuenca</h3>${REAL}</div><p>Hidráulica no tiene datos cargados para el último día.</p></div>`;
   return `<div class="card now" style="--c:${cv(lvl(L.o24,ESC.lluvia24))}"><div class="cab"><h3>Lluvia caída en la cuenca</h3>${REAL}</div><div class="num" style="margin-top:6px">${n(L.o24,0)} <small>mm en 24 h, promedio</small></div><p class="sub">Hasta las 9 del ${fd(D.lluvia.fecha)}. ${c.length} de ${F.length} localidades con dato.</p>
   <div class="lst">${c.slice(0,4).map(fila).join("")}</div>${c.length>4?`<details><summary>Ver las ${c.length} localidades</summary><div class="lst" style="margin-top:0">${c.slice(4).map(fila).join("")}</div>${F.length>c.length?`<p class="sub" style="margin-top:8px">Sin dato: ${F.filter(f=>f.o24==null).map(f=>f.nombre).join(", ")}.</p>`:""}</details>`:""}
-  <div class="par"><span>Últimos 7 días, promedio</span>${chip(L.o7,ESC.lluvia7,n(L.o7,0)+" mm")}</div><p class="sub">Fuente: Hidráulica de Entre Ríos.</p></div>`}
+  <div class="par"><span>Últimos 7 días, promedio</span>${chip(L.o7,ESC.lluvia7,n(L.o7,0)+" mm")}</div><p class="sub">Fuente: Hidráulica de Entre Ríos.</p><a class="mas-cel" href="#lluvia-gchu">Ver mapa y día por día <span aria-hidden="true">›</span></a></div>`}
 function tarjetaVientoReal(){const o=D.viento_obs||[],u=o.at(-1);
   if(!u)return `<div class="card"><div class="cab"><h3>Viento en Gualeguaychú</h3>${REAL}</div><p>Sin viento medido por ahora.</p></div>`;
   const k=lvl(u.vel,ESC.viento),d=o.filter(x=>T(x.t)>=T(u.t)-864e5),m=d.reduce((a,b)=>Math.max(b.vel,b.raf||0)>Math.max(a.vel,a.raf||0)?b:a),se=esSE(u.dir,u.vel,UMB.boca);
@@ -274,7 +282,7 @@ function tarjetaVientoReal(){const o=D.viento_obs||[],u=o.at(-1);
   <p class="sub" style="margin-top:8px">${(Date.now()-T(u.t))/36e5>4?"⚠ ":""}${cuando(u.t)}, ${hace(u.t)}</p><div class="par"><span>Máximo en 24 h</span><span>${chip(Math.max(m.vel,m.raf||0),ESC.viento,Math.round(Math.max(m.vel,m.raf||0))+" km/h")}${m.dir==null?"":" del "+card(m.dir)}</span></div><p class="sub">Aeropuerto de Gualeguaychú, a unos 19 km de la Boca. En la costa puede ser distinto.</p></div>`}
 function tarjetaVientoDias(){if(!VH)return "";const dias=[...Array(7)].map((_,i)=>add(hoy,i));
   return `<div class="card prev"><div class="cab"><h3>Viento en la Boca, próximos días</h3>${PREV}</div><p class="sub">Máximo de cada día en km/h, y ráfagas.</p><div class="dias">${dias.map(d=>{const w=vientoDia("boca",d),k=lvl(w?.vel,ESC.viento);return `<div><b>${d==hoy?"Hoy":dsem(d)}</b><br>${d.slice(8)}<span class="c${k==4?" l4":""}${w?.se>=6?" se":""}" style="--c:${cv(k)}" ${w?tip(`${ds(d)}, previsto\nMáximo ${Math.round(w.vel)} km/h del ${card(w.dir)}\nRáfagas hasta ${Math.round(w.raf)} km/h${w.se?`\n${w.se} h de viento del sudeste`:""}`):""}>${w?`${flecha(w.dir,"#1b1b1b",20)}${Math.round(w.vel)}<small>${card(w.dir)}</small><small>ráf ${Math.round(w.raf)}</small>`:"–"}</span></div>`}).join("")}</div>
-  <div class="par"><span>Sudestada en la Boca</span>${D.sud?.estado_lugar?pill({"sin señales":"verde",posible:"amarillo",probable:"naranja"}[D.sud.estado_lugar.boca]).replace(/>[^<]*<\/span>$/,`>${$(D.sud.estado_lugar.boca)}</span>`):"S/D"}</div><p class="sub">Celda con borde: 6 horas o más de sudeste. Promedio de GFS, ECMWF e ICON.</p></div>`}
+  <div class="par"><span>Sudestada en la Boca</span>${D.sud?.estado_lugar?pill({"sin señales":"verde",posible:"amarillo",probable:"naranja"}[D.sud.estado_lugar.boca]).replace(/>[^<]*<\/span>$/,`>${$(D.sud.estado_lugar.boca)}</span>`):"S/D"}</div><p class="sub">Celda con borde: 6 horas o más de sudeste. Promedio de GFS, ECMWF e ICON.</p><a class="mas-cel" href="#vientos">Ver si viene sudestada <span aria-hidden="true">›</span></a></div>`}
 // Avisos oficiales: van aparte y no cambian el color de la vigilancia del bot
 const SMN=(D.smn||[]).filter(x=>!x.hasta||T(x.hasta)>Date.now()),OFIC='<span class="ofic">Oficial</span>';
 const PARTE=h=>h<6?"madrugada":h<12?"mañana":h<18?"tarde":"noche";
@@ -698,7 +706,7 @@ if(D.alturas){const K=D.alturas.concordia.obs,en=(o,d)=>{const q=o.filter(x=>x[0
   <p style="margin-top:10px"><b>Lo que viene:</b> con Concordia en ${n(uk[1])} m (${fd(uk[0])}), corresponden unos ${n(F[0].sig)} m en Concepción y ${n(F[2].sig,1)} m en Gualeguaychú.</p>
   ${pk?`<p><b>Cuenca propia:</b> el Gualeguaychú trae ${q0==null?"S/D":n(q0,0)+" m³/s"} y se prevé un pico de ${n(pk[1],0)} m³/s el ${fd(pk[0])}. ${pk[1]>=400?"<b>Es mucha agua propia: la ciudad puede quedar muy por encima de lo que marca Concordia.</b>":pk[1]>=100?"Puede sumar unos 25 cm a lo que marca Concordia.":"Suma poco a lo que marca Concordia."}</p>`:""}
   <p class="sub">Comprobado con datos desde 2000, con Concordia en 8 m o más: con menos de 100 m³/s propios la ciudad sigue la regla; con 100 a 400 suma unos 25 cm, y con 400 o más, unos 75 cm. Con Concordia por debajo de 8 m, la regla suele quedarse corta. Es una referencia: la predicción del bot usa todos los factores.</p></div>`)}
-H=V.pred;H.push(`<div class="card"><h3>Qué dice el INA</h3>`);
+H=V.pred;H.push(`<div class="card" id="ina"><h3>Qué dice el INA</h3>`);
 if(D.ina)H.push(`<p class="sub">Reporte del ${fd(D.ina.fecha)}</p><p>${$(D.ina.texto)||"No se pudo extraer el texto."}</p><p><a href="${$(D.ina.url)}">Ver el reporte completo</a></p>`);else H.push("<p>Sin reporte.</p>");
 H.push(`<p class="sub" style="margin-top:8px">Mapas de lluvia de toda la Cuenca del Plata: <a href="https://alerta.ina.gob.ar/pub/mapa" target="_blank" rel="noopener">mapa web del INA ↗</a></p></div>`);
 
@@ -726,15 +734,30 @@ document.getElementById("m").innerHTML=Object.entries(V).map(([k,h])=>`<div clas
 // ================================================================ INTERACCIÓN
 // La pantalla va en la dirección (#prediccion): así sigue abierta cuando el panel se recarga solo
 const RUTA={ahora:"ahora",prediccion:"pred",mas:"mas"};let wgListo=false,vista;
+// Celular: pestañas de cada pantalla. [nombre, enlace, secciones]; lo que no está en ninguna va en la primera
+const SUB=cel?{ahora:[["Resumen","ahora",[]],["Alturas","alturas",["alturas"]],["Lluvia","lluvia-gchu",["lluvia-gchu"]],["Uruguay","uruguay",["uruguay","lluvia-uruguay"]]],
+  pred:[["Resumen","prediccion",[]],["Altura","alturas-pred",["alturas-pred"]],["Viento","vientos",["vientos"]],["Lluvia","lluvia-gchu-pred",["lluvia-gchu-pred"]],["Uruguay","lluvia-uruguay-pred",["lluvia-uruguay-pred","ina"]]],
+  mas:[["Dijo y fue","creciente",["creciente"]],["Confianza","aciertos",["aciertos"]],["Agua","agua",["agua"]],["Fuentes","fuentes",["fuentes"]]]}:null;
+if(cel){document.documentElement.classList.add("cel");const id=x=>document.getElementById(x),con=(v,t)=>[...document.querySelectorAll(`#v-${v} h3`)].find(h=>h.textContent.startsWith(t))?.closest(".card");
+  const of=id("oficiales"),dd=con("pred","Día por día"),vs=id("vhora")?.closest(".card"),vt=id("vientos")?.querySelector(":scope>.grid");
+  if(of&&dd)of.before(dd);if(vs&&vt)vt.before(vs);   // primero lo que más se mira
+  for(const [v,ts] of Object.entries(SUB))for(const c of id("v-"+v).children)c.dataset.tab=Math.max(0,ts.findIndex(t=>t[2].includes(c.id)));
+  // tablas largas y explicaciones: plegadas
+  for(const [v,t] of [["pred","Por localidad"],["pred","Sudestada en la Boca"],["pred","Sudestada en el Río"],["mas","Límites"],["mas","Cómo aprende"],["mas","Cuánto tarda"],["mas","De dónde sale"]]){const c=con(v,t);if(!c)continue;
+    const d=document.createElement("details"),z=document.createElement("summary");d.className="pleg";z.append(c.querySelector("h3"));d.append(z,...c.childNodes);c.append(d)}}
 function ir(primera){const h=decodeURIComponent(location.hash.slice(1)),el=RUTA[h]||!h?null:document.getElementById(h),v=RUTA[h]||el?.closest(".vista")?.id.slice(2)||"ahora",cambia=v!=vista;vista=v;
   document.querySelectorAll(".vista").forEach(x=>x.hidden=x.id!="v-"+v);
   document.querySelectorAll("nav a").forEach(a=>a.dataset.v==v?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current"));
-  if(el)el.scrollIntoView();else if(!primera||cambia&&!primera)scrollTo({top:0,behavior:"instant"});
-  if(v=="pred"&&!wgListo){wgListo=true;windguru()}}
+  let tab=0,arriba=!el;
+  if(cel){const ts=SUB[v],b=document.getElementById("sub");tab=+(el?.closest("[data-tab]")?.dataset.tab||0);arriba=!el||ts[tab][1]==h;
+    for(const c of document.getElementById("v-"+v).children)c.hidden=c.dataset.tab!=tab;
+    b.hidden=false;b.innerHTML=ts.map((t,i)=>`<a href="#${t[1]}"${i==tab?' aria-current="true"':""}>${t[0]}</a>`).join("");const a=b.children[tab];b.scrollLeft=a.offsetLeft-(b.clientWidth-a.offsetWidth)/2}
+  if(!arriba)el.scrollIntoView();else if(!primera||el)scrollTo({top:0,behavior:"instant"});
+  if(v=="pred"&&!wgListo&&(!cel||tab==2)){wgListo=true;windguru()}}
 addEventListener("hashchange",()=>ir());
 document.addEventListener("click",e=>{
   const l=e.target.closest(".tile");if(l){elegir("alt",l.dataset.alt);if(location.hash=="#alturas")ir()}
-  const n=e.target.closest("nav a");if(n&&n.hash==location.hash)scrollTo({top:0});
+  const n=e.target.closest("nav a,#sub a");if(n&&n.hash==location.hash)scrollTo({top:0});
   const pb=e.target.closest("button[data-pb]");if(pb)elegir("pb",pb.dataset.pb);
   const b=e.target.closest(".seg button");if(b)for(const k in ST)if(b.dataset[k]!=null)elegir(k,b.dataset[k])});
 document.addEventListener("change",e=>{if(e.target.id=="pb"){elegir("pb",e.target.value);document.getElementById("pb").focus()}});
