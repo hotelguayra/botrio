@@ -106,6 +106,8 @@ Tiene tres pantallas, iguales en PC y celular (en el celular, con los botones de
 - **Alturas medidas:** 24 h, 3, 7 y 30 días o 1 año, con la escala hasta el alerta o acercada. Muestra cambio, mínimo y máximo del período y una tabla.
   `historia` (en `bot.py`) manda todas las lecturas de los últimos 35 días y, antes, el máximo de cada día.
 - **Predicción de alturas:** próximos 2, 4 o 7 días. **Viento:** 24 h, 48 h, 4 u 8 días.
+- **Lluvia medida por localidad:** 7, 15 o 30 días, una columna por día. Los días que falten en el historial se piden una sola vez a
+  Hidráulica (`lluvia_por_dia` en `bot.py`).
 - Cada dato se lee deslizando el dedo, con el mouse o con las flechas del teclado. Lo elegido se conserva mientras la pestaña siga abierta.
 
 ## Colores del panel

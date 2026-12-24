@@ -200,24 +200,27 @@ def leer_municipio():
     return sal
 
 
+def lluvia_dia(f, **kw):
+    """Lluvia de las 24 h hasta las 9 del día f en cada estación. None = S/D."""
+    p = bajar(URL_DGH, {"selectedFecha": f}, **kw)
+    if not re.search(r'value="%s"\s+selected' % f, p):
+        raise ValueError(f"Hidráulica: no devolvió el día {f}")
+    d = {}
+    for fila in re.findall(r"<tr[^>]*>(.*?)</tr>", p, re.S):
+        c = [texto(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", fila, re.S)]
+        if len(c) >= 2:
+            m = re.match(r"([\d.,]+) ?mm", c[1])
+            d[c[0]] = float(m[1].replace(",", ".")) if m else None
+    return {e[0]: d.get(e[0]) for e in ESTACIONES}
+
+
 def leer_lluvia_obs():
     """Lluvia diaria medida (9 a 9 h). None = S/D, distinto de 0."""
     pag = bajar(URL_DGH)
     fechas = re.findall(r'<option value="(\d{4}-\d\d-\d\d)"', pag)[:7]
     if not fechas:
         raise ValueError("Hidráulica: no se encontraron fechas")
-    sal = {}
-    for f in fechas:
-        p = bajar(URL_DGH, {"selectedFecha": f})
-        if not re.search(r'value="%s"\s+selected' % f, p):
-            raise ValueError(f"Hidráulica: no devolvió el día {f}")
-        d = {}
-        for fila in re.findall(r"<tr[^>]*>(.*?)</tr>", p, re.S):
-            c = [texto(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", fila, re.S)]
-            if len(c) >= 2:
-                m = re.match(r"([\d.,]+) ?mm", c[1])
-                d[c[0]] = float(m[1].replace(",", ".")) if m else None
-        sal[f] = {e[0]: d.get(e[0]) for e in ESTACIONES}
+    sal = {f: lluvia_dia(f) for f in fechas}
     if all(v is None for d in sal.values() for v in d.values()):
         raise ValueError("Hidráulica: ninguna estación con datos")
     return sal
@@ -978,6 +981,30 @@ def guardar(con, datos, pred, alerta):
     con.commit()
 
 
+def lluvia_por_dia(con, completar, dias=30):
+    """Lluvia medida de los últimos días por estación, del más nuevo al más viejo. Si completar, pide a Hidráulica
+    los días que nunca se guardaron."""
+    ult = con.execute("select max(fecha) from lluvias").fetchone()[0]
+    if not ult:
+        return None
+    fechas = [dia(date.fromisoformat(ult) - timedelta(days=i)) for i in range(dias)]
+    if completar:
+        hay = {f for f, in con.execute("select distinct fecha from lluvias")}
+
+        def pedir(f):
+            try:
+                return f, lluvia_dia(f, intentos=1, espera=20)
+            except Exception as e:                   # se vuelve a pedir en la próxima corrida
+                print(f"[lluvia {f}] {type(e).__name__}: {e}", file=sys.stderr)
+                return f, {}
+        with ThreadPoolExecutor(4) as ex:
+            for f, d in ex.map(pedir, [f for f in fechas if f not in hay]):
+                con.executemany("insert or ignore into lluvias values(?,?,?)", [(e, f, v) for e, v in d.items()])
+        con.commit()
+    mm = {(e, f): v for e, f, v in con.execute("select estacion, fecha, mm from lluvias where fecha>=?", (fechas[-1],))}
+    return {"fechas": fechas, "mm": [[mm.get((e[0], f)) for f in fechas] for e in ESTACIONES]}
+
+
 def lluvia_prevista(pron, t):
     """Lluvia prevista por estación en los mismos días de 9 a 9 h que mide Hidráulica. Solo días que todavía no empezaron."""
     sal, idx = [], {x: i for i, x in enumerate(pron["horas_est"])}
@@ -1094,6 +1121,10 @@ def main():
     lluvia = lluvia_estaciones(datos)
     alerta = evaluar(datos, pred, lluvia, sud)
     guardar(con, datos, pred, alerta)
+    try:
+        lluvia["dias"] = lluvia_por_dia(con, estado["lluvia"]["estado"] == "ok")
+    except Exception as e:
+        print(f"[lluvia por día] {type(e).__name__}: {e}", file=sys.stderr)
     ac = apr = pre = None
     try:
         pre = aprender.previstas(con, hoy)

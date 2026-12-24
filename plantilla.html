@@ -57,6 +57,18 @@ ul{margin:8px 0 0;padding-left:20px}
 .wgt td.l4{color:#fff}.wgt td.sd{color:var(--ink2);font-weight:500}.wgt td small{display:block;font-weight:600;font-size:.72rem;opacity:.8}
 .wgt td svg{display:inline-block;width:16px;height:16px;vertical-align:-3px}
 .wgt .se{outline:2px solid var(--ink);outline-offset:-2px}
+/* lluvia medida: una columna por día, con la localidad fija al deslizar */
+.lld{--nw:128px;overflow-x:auto;overscroll-behavior-x:contain;margin-top:6px}.lld:focus-visible{outline:2px solid var(--link)}
+.lld table{border-collapse:separate;border-spacing:2px;font-size:.86rem;font-variant-numeric:tabular-nums;min-width:100%}
+.lld th,.lld td{white-space:nowrap;overflow-wrap:normal;text-align:center;padding:0 3px;height:28px;min-width:38px}
+.lld thead th{color:var(--ink2);font-weight:600;font-size:.76rem;line-height:1.25;height:38px}.lld thead b{display:block;color:var(--ink);font-size:.82rem}
+.lld tr>:first-child{position:sticky;left:0;z-index:1;background:var(--surface);text-align:left;font-weight:500;padding:0 6px 0 0;width:var(--nw);min-width:var(--nw);max-width:var(--nw);color:var(--ink);box-shadow:2px 0 0 var(--surface)}
+.lld td{border-radius:6px;font-weight:700;color:#1b1b1b;background:var(--c)}.lld td.l4{color:#fff}.lld td.sd{color:var(--ink2);font-weight:500;font-size:.74rem}
+/* el total queda fijo junto al nombre, en recuadro y separado de los días por una línea */
+.lld .tot{position:sticky;left:calc(var(--nw) + 2px);z-index:1;background:var(--surface);border-radius:0;padding:0 10px 0 0;min-width:72px;box-shadow:2px 0 0 var(--surface)}
+.lld .tot::after{content:"";position:absolute;right:2px;top:-1px;bottom:-1px;width:2px;background:var(--ink2)}
+.lld .tot span{display:grid;place-items:center;height:100%;border-radius:6px;background:var(--c);border:2px solid var(--ink);font-size:.95rem;font-weight:800}.lld td.tot.sd span{border-color:var(--ink2);font-size:.78rem;font-weight:600}
+.lld thead .tot{color:var(--ink);font-weight:800;font-size:.84rem}.lld thead .tot b{font-size:.76rem;font-weight:600;color:var(--ink2)}.lld .med>*{border-bottom:2px solid var(--line)}.lld .med>:first-child{font-weight:700}
 /* leyenda única */
 .ref{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.ref .ch{font-weight:600}
 .tw{overflow-x:auto}.t th,.t td{overflow-wrap:break-word}table.t{border-collapse:collapse;width:100%;font-size:.9rem;margin-top:8px}
@@ -147,6 +159,7 @@ h2 .real,h2 .prv,h1 .real,h1 .prv{vertical-align:4px;margin-left:6px}
  .kpre{display:grid!important;grid-template-columns:repeat(3,auto);gap:8px!important;align-items:end}.kpre .sub{font-size:.8rem;line-height:1.25}
  .gctl{gap:8px}.gctl .seg{width:100%}.seg.rg button{min-width:0}.ghe .num{font-size:2.3rem}.gst>div{padding:8px 9px}.gst b{font-size:1.05rem}
  .seg{display:flex}.seg button{flex:1 1 auto;min-height:42px}.dt{display:none}.dl{display:block}.desl>svg{min-width:860px}
+ .lld{margin-right:-14px}.lld th,.lld td{height:34px;min-width:42px}.lld tr>:first-child{white-space:normal;line-height:1.15;font-size:.82rem}.lld{--nw:106px}.lld .tot{min-width:66px}
  .t th,.t td{padding:8px 5px}.t th:first-child,.t td:first-child{white-space:normal}.seg button{padding:5px 5px;font-size:.82rem}.t.ap{font-size:.82rem}.t.ap th,.t.ap td{padding:8px 2px}}
 @media(max-width:700px){.kpre b{white-space:nowrap}}
 @media(max-width:380px){.card{padding:14px 11px}.t{font-size:.84rem}.t th,.t td{padding:8px 3px}.t .ch{padding-left:5px;padding-right:5px}.seg button{padding:5px 3px;font-size:.77rem}.seg.rg button{font-size:.82rem}.dch{font-size:.82rem;padding:2px 6px}}
@@ -177,7 +190,7 @@ const UMB=D.sud?.umbrales||{plata:30,boca:17};
 const ESC={  // límites inferiores de amarillo, naranja, rojo y violeta
   viento:[28,39,48,57],                    // km/h; en nudos 15, 21, 26, 31 (como Windguru)
   lluvia24:[1,41,81,151],                  // mm en un día: como Hidráulica (0, 1-40, 41-80, más de 80)
-  lluvia3:[5,61,121,201],lluvia7:[10,81,151,251],
+  lluvia3:[5,61,121,201],lluvia7:[10,81,151,251],lluvia15:[20,121,221,351],lluvia30:[40,181,321,501],
   suelo:[33,67,90,97],                     // % de los días desde 2000 con el suelo más seco
   caudal:[D.umbrales.caudal_amarillo,D.umbrales.caudal_naranja,1000,1500],
   altura:l=>{const a=D.alturas[l];return [a.alerta-1,a.alerta-.5,a.alerta,a.evacuacion]},
@@ -205,9 +218,9 @@ document.getElementById("ht").innerHTML=`Río Gualeguaychú ${pill(A.general.niv
 document.getElementById("act").textContent=(cel?"":"Actualizado ")+(D.generado.slice(0,10)==new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10)?"":fd(D.generado)+" ")+D.generado.slice(11)+" h";
 
 // ================================================================ DATOS DERIVADOS
-const ST={alt:"ciudad",pgm:"o24",pgp:"p72",perm:"m7",perp:"p7",vlug:"boca",vdia:1,ralt:"d7",zoom:"0",rp:"p7",rv:"d4",cl:"ciudad",cr:"d7",ca:"1",pb:""};   // m: medido, p: previsto
+const ST={alt:"ciudad",pgm:"o24",pgp:"p72",perm:"m7",perp:"p7",vlug:"boca",vdia:1,ralt:"d7",zoom:"0",rp:"p7",rv:"d4",cl:"ciudad",cr:"d7",ca:"1",pb:"",ll:"7"};   // m: medido, p: previsto
 // el panel se recarga solo: conserva lo elegido
-try{for(const [k,ok] of Object.entries({alt:"ciudad boca concordia concepcion",ralt:"d1 d3 d7 d30 a1",zoom:"0 1",rp:"p2 p4 p7",rv:"h24 h48 d4 d8",cl:"ciudad boca",cr:"d7 d15 d30",ca:"1 3 5"}))if(ok.split(" ").includes(sessionStorage[k]))ST[k]=sessionStorage[k];ST.pb=sessionStorage.pb||""}catch{}
+try{for(const [k,ok] of Object.entries({alt:"ciudad boca concordia concepcion",ralt:"d1 d3 d7 d30 a1",zoom:"0 1",rp:"p2 p4 p7",rv:"h24 h48 d4 d8",cl:"ciudad boca",cr:"d7 d15 d30",ca:"1 3 5",ll:"7 15 30"}))if(ok.split(" ").includes(sessionStorage[k]))ST[k]=sessionStorage[k];ST.pb=sessionStorage.pb||""}catch{}
 const VH=D.viento_hora,MODS=VH?Object.keys(VH.modelos):[];
 function vientoMedio(lug,i){ // promedio de los modelos en la hora i: velocidad, dirección (vectorial), ráfaga
   let u=0,v=0,s=0,r=0,k=0;for(const q of MODS){const M=VH.modelos[q][lug];if(M.vel[i]==null||M.dir[i]==null)continue;
@@ -303,6 +316,8 @@ const REFCOL=(`<div class="card"><h3>Referencia de colores</h3><p class="sub">La
 <tr><td>Lluvia en un día (mm)</td>${["0",...fx(ESC.lluvia24).slice(1)].map(x=>`<td>${x}</td>`).join("")}</tr>
 <tr><td>Lluvia en 3 días (mm)</td>${fx(ESC.lluvia3).map(x=>`<td>${x}</td>`).join("")}</tr>
 <tr><td>Lluvia en 7 días (mm)</td>${fx(ESC.lluvia7).map(x=>`<td>${x}</td>`).join("")}</tr>
+<tr><td>Lluvia en 15 días (mm)</td>${fx(ESC.lluvia15).map(x=>`<td>${x}</td>`).join("")}</tr>
+<tr><td>Lluvia en 30 días (mm)</td>${fx(ESC.lluvia30).map(x=>`<td>${x}</td>`).join("")}</tr>
 ${D.alturas?["ciudad","boca"].map(l=>`<tr><td>Altura ${l=="ciudad"?"Gualeguaychú":"Boca"} (m)</td>${fa(ESC.altura(l)).map(x=>`<td>${x}</td>`).join("")}</tr>`).join(""):""}
 <tr><td>Suelo (puesto desde 2000, %)</td>${fx(ESC.suelo).map(x=>`<td>${x}</td>`).join("")}</tr>
 <tr><td>Caudal previsto (m³/s)</td>${fx(ESC.caudal).map(x=>`<td>${x}</td>`).join("")}</tr>
@@ -443,10 +458,16 @@ function leyendaEsc(e,u){return `<div class="ref">${NIV.map((t,k)=>`<span class=
 const ac=(v,sd,e)=>v==null||sd&&!v?"S/D":   // 0 con días sin dato no es "no llovió"
   chip(v,e,(sd&&v?"≥ ":"")+n(v,0))+(sd?` <span class="sub">(${sd} S/D)</span>`:"");
 const pr=(v,e)=>v?`${chip(v[2],e,v[0]+" a "+v[1])}`:"S/D";
+const LD=D.lluvia.dias;
+function lluDias(){const N=+ST.ll,fs=LD.fechas.slice(0,N),filas=LD.mm.map(r=>r.slice(0,N));
+  const cel1=(v,q,d,x="")=>`<td class="${v==null?"sd":lvl(v,ESC.lluvia24)==4?"l4":""}" style="--c:${cv(lvl(v,ESC.lluvia24))}" ${tip(`${q}\n24 h hasta las 9 del ${ds(d)}: ${v==null?"sin dato":n(v,0)+" mm"}${x}`)}>${v==null?"S/D":n(v,0)}</td>`;
+  const tot=r=>{const o=r.filter(v=>v!=null),f=N-o.length,s=Math.round(o.reduce((a,b)=>a+b,0)),k=!o.length||f&&!s?null:lvl(s,ESC["lluvia"+N]);return `<td class="tot${k==null?" sd":k==4?" l4":""}" style="--c:${cv(k)}" ${tip(o.length?`Suma de ${o.length} días con dato${f?`. Faltan ${f}: pudo llover más`:""}`:"Sin datos en estos días")}><span>${k==null?"S/D":n(s,0)+(f?"*":"")}</span></td>`};
+  const med=fs.map((d,i)=>{const o=filas.map(r=>r[i]).filter(v=>v!=null);return [o.length>=6?prom(o):null,o.length]});   // 6 como mínimo, igual que en los aciertos
+  return `<div class="lld" tabindex="0" role="region" aria-label="Lluvia medida por localidad y por día"><table><thead><tr><th scope="col">Localidad</th><th scope="col" class="tot">Total<b>${N} días</b></th>${fs.map(d=>`<th scope="col">${d==hoy?"hoy":dsem(d)}<b>${fd(d)}</b></th>`).join("")}</tr></thead><tbody><tr class="med"><th scope="row">Promedio</th>${tot(med.map(x=>x[0]))}${med.map(([v,k],i)=>cel1(v,"Promedio de la cuenca",fs[i],` (${k} localidades con dato)`)).join("")}</tr>${filas.map((r,j)=>`<tr><th scope="row">${F[j].nombre}</th>${tot(r)}${r.map((v,i)=>cel1(v,F[j].nombre,fs[i])).join("")}</tr>`).join("")}</tbody></table></div><p class="sub" style="margin-top:8px">${cel||N>7?"Deslizá la tabla para ver días anteriores. ":""}En mm. Cada día es la lluvia de las 24 h hasta las 9 de esa fecha. S/D: sin dato. *: falta algún día, pudo llover más.</p><p class="sub" style="margin-top:8px">Colores del total de ${N} días, en mm:</p><div class="ref">${fx(ESC["lluvia"+N]).map((t,k)=>`<span class="ch${k==4?" l4":""}" style="--c:${cv(k)}">${t}</span>`).join("")}</div>`}
 const lluTabla=(cab,fil)=>`<div class="tw"><table class="t"><thead><tr><th>Localidad</th>${cab.map(c=>`<th>${c}</th>`).join("")}</tr></thead><tbody>${F.map(f=>`<tr><td>${f.nombre}</td>${fil(f).map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 H=V.ahora;
-H.push(`<section class="sec" id="lluvia-gchu"><h2>Lluvia caída, cuenca del Gualeguaychú ${REAL}</h2><p class="sub">Pluviómetros de Hidráulica de Entre Ríos${D.lluvia.fecha?`, hasta las 9 del ${fd(D.lluvia.fecha)}`:""}. S/D es sin dato, no cero.</p><div class="grid"><div class="card">${segs("pgm",["o24","o7"].map(k=>[k,PERG[k][0]]))}<div id="mgm">${mapa(ST.pgm)}</div></div>
-<div class="card"><h3>Las 18 localidades</h3>${lluTabla(["Último día","7 días"],f=>[ac(f.o24,0,ESC.lluvia24),ac(f.o7d,f.o7d_sd,ESC.lluvia7)])}</div></div></section>`);
+H.push(`<section class="sec" id="lluvia-gchu"><h2>Lluvia caída, cuenca del Gualeguaychú ${REAL}</h2><p class="sub">Pluviómetros de Hidráulica de Entre Ríos${D.lluvia.fecha?`, hasta las 9 del ${fd(D.lluvia.fecha)}`:""}. S/D es sin dato, no cero.</p><div class="grid g32"><div class="card">${segs("pgm",["o24","o7"].map(k=>[k,PERG[k][0]]))}<div id="mgm">${mapa(ST.pgm)}</div></div>
+<div class="card"><h3>Las 18 localidades${LD?", día por día":""}</h3>${LD?`<p class="sub">Lo más nuevo primero.</p><div class="gctl">${segs("ll",["7","15","30"].map(k=>[k,k+" días"]),"rg")}</div><div id="glld">${lluDias()}</div>`:lluTabla(["Último día","7 días"],f=>[ac(f.o24,0,ESC.lluvia24),ac(f.o7d,f.o7d_sd,ESC.lluvia7)])}</div></div></section>`);
 H=V.pred;
 H.push(`<section class="sec" id="lluvia-gchu-pred"><h2>Lluvia prevista, cuenca del Gualeguaychú</h2><p class="sub">Pronóstico de GFS, ECMWF e ICON.</p>`);
 H.push(`<div class="grid"><div class="card"><h3>Lluvia prevista día por día</h3><p class="sub">Promedio de cuatro puntos de la cuenca.</p>${D.cuenca?lluviaDias():"Sin datos"}</div>`);
@@ -685,8 +706,8 @@ document.addEventListener("click",e=>{
   const pb=e.target.closest("button[data-pb]");if(pb)elegir("pb",pb.dataset.pb);
   const b=e.target.closest(".seg button");if(b)for(const k in ST)if(b.dataset[k]!=null)elegir(k,b.dataset[k])});
 document.addEventListener("change",e=>{if(e.target.id=="pb"){elegir("pb",e.target.value);document.getElementById("pb").focus()}});
-const PINTA={cl:["gdia",()=>{for(const [el,g] of [["gcre",creciente],["acp",acProm],["acdet",acDet]]){const x=document.getElementById(el);if(x)x.innerHTML=g()}return diaDia()}],cr:["gcre",()=>creciente()],ca:["gdia",()=>diaDia()],pb:["gcre",()=>creciente()],acd:["acg",()=>acDia()],alt:["galt",()=>alturaMed()],ralt:["galt",()=>alturaMed()],zoom:["galt",()=>alturaMed()],rp:["gp-ciudad",()=>alturaPre("ciudad")],rv:["vhora",()=>vientoHora()],pgm:["mgm",()=>mapa(ST.pgm)],pgp:["mgp",()=>mapa(ST.pgp)],perm:["mum",()=>mapaLluvia(ST.perm)],perp:["mup",()=>mapaLluvia(ST.perp)],vlug:["vhora",()=>vientoHora()],vdia:["vmapa",()=>vientoMapa()]};
-const GUARDA=["alt","ralt","zoom","rp","rv","cl","cr","ca","pb"];
+const PINTA={ll:["glld",()=>lluDias()],cl:["gdia",()=>{for(const [el,g] of [["gcre",creciente],["acp",acProm],["acdet",acDet]]){const x=document.getElementById(el);if(x)x.innerHTML=g()}return diaDia()}],cr:["gcre",()=>creciente()],ca:["gdia",()=>diaDia()],pb:["gcre",()=>creciente()],acd:["acg",()=>acDia()],alt:["galt",()=>alturaMed()],ralt:["galt",()=>alturaMed()],zoom:["galt",()=>alturaMed()],rp:["gp-ciudad",()=>alturaPre("ciudad")],rv:["vhora",()=>vientoHora()],pgm:["mgm",()=>mapa(ST.pgm)],pgp:["mgp",()=>mapa(ST.pgp)],perm:["mum",()=>mapaLluvia(ST.perm)],perp:["mup",()=>mapaLluvia(ST.perp)],vlug:["vhora",()=>vientoHora()],vdia:["vmapa",()=>vientoMapa()]};
+const GUARDA=["alt","ralt","zoom","rp","rv","cl","cr","ca","pb","ll"];
 function elegir(k,v){if(GUARDA.includes(k))try{sessionStorage[k]=v}catch{}
   ST[k]=k=="vdia"?+v:v;document.querySelectorAll(`.seg button[data-${k}]`).forEach(x=>x.setAttribute("aria-pressed",x.dataset[k]==v));
   const [el,f]=PINTA[k];document.getElementById(el).innerHTML=f();if(k=="rp")document.getElementById("gp-boca").innerHTML=alturaPre("boca");const t=document.getElementById("l"+k);if(t)t.textContent=PER[ST[k]].larga}
