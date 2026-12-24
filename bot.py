@@ -25,7 +25,8 @@ PUERTOS = {"CONCORDIA": ("concordia", 700), "CONCEPCION DEL URUGUAY": ("concepci
 MODELOS = {"gfs_seamless": "GFS", "ecmwf_ifs025": "ECMWF", "icon_seamless": "ICON"}
 # Mismos puntos con los que se entrenó el modelo
 PUNTOS_LLUVIA = [(-32.05, -58.5), (-32.4, -58.75), (-32.75, -58.8), (-33.0, -58.6)]
-PUNTOS_VIENTO = [(-33.07, -58.42), (-34.7, -57.9)]          # Boca, Río de la Plata
+PUNTOS_VIENTO = [(-33.07, -58.42), (-34.7, -57.75)]         # Boca, Río de la Plata
+# El segundo va sobre el agua (celda "nearest"), como el viento del entrenamiento: en -57.9 los pronósticos caen en tierra y dan la mitad
 ESTACIONES = [  # nombre en la red de Hidráulica, nombre a mostrar, lat, lon
  ("Arroyo Barú", "Arroyo Barú", -31.867, -58.444), ("Pueblo Cazes - Destacamento", "Pueblo Cazes", -32.005, -58.491),
  ("Santa Anita - Comisaría", "Santa Anita", -32.183, -58.783), ("Villa Mantero - Comisaría", "Villa Mantero", -32.267, -58.750),
@@ -227,9 +228,9 @@ def leer_lluvia_obs():
     return sal
 
 
-def open_meteo(puntos, variables, pasados):
+def open_meteo(puntos, variables, pasados, celda="land"):
     q = dict(latitude=",".join(str(p[0]) for p in puntos), longitude=",".join(str(p[1]) for p in puntos),
-             hourly=",".join(variables), models=",".join(MODELOS), forecast_days=10, past_days=pasados,
+             hourly=",".join(variables), models=",".join(MODELOS), forecast_days=10, past_days=pasados, cell_selection=celda,
              timezone="America/Argentina/Buenos_Aires")
     r = json.loads(bajar("https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode(q, safe=",/")))
     return [x["hourly"] for x in (r if isinstance(r, list) else [r])]
@@ -246,7 +247,8 @@ def por_dia(h, var, modelo, f):
 def leer_pronostico():
     suma = lambda v: round(sum(max(0, x) for x in v), 1)
     ll = open_meteo(PUNTOS_LLUVIA, ["precipitation"], 10)
-    vi = open_meteo(PUNTOS_VIENTO, ["wind_speed_10m", "wind_direction_10m", "wind_gusts_10m", "pressure_msl"], 3)
+    vi = [open_meteo([p], ["wind_speed_10m", "wind_direction_10m", "wind_gusts_10m", "pressure_msl"], 3, c)[0]
+          for p, c in zip(PUNTOS_VIENTO, ("land", "nearest"))]
     es = open_meteo([e[2:] for e in ESTACIONES], ["precipitation"], 0)
     sal = {"cuenca": {}, "viento": {}, "estaciones": {}}
     for m in MODELOS:
