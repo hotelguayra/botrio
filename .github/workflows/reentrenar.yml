@@ -1,0 +1,55 @@
+name: Informe de reentrenamiento
+on:
+  schedule:
+    - cron: "40 12 3 * *"  # el 3 de cada mes
+  workflow_dispatch:       # a mano, después de una crecida: Actions > Informe de reentrenamiento > Run workflow
+    inputs:
+      aplicar:
+        description: "Reemplazar el modelo en uso (sin tildar, solo informa)"
+        type: boolean
+        default: false
+      peso:
+        description: "Peso del río alto: 4, 8 o 16 (vacío: el que recomiende el informe)"
+        type: string
+        default: ""
+  push:
+    branches: [main]
+    paths: [".github/workflows/reentrenar.yml", "modelo/reentrenar.py", "modelo/comparar.py", "modelo/actualizar_datos.py"]
+permissions:
+  contents: write
+  issues: write
+concurrency:
+  group: reentrenar
+jobs:
+  informe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      APLICAR: ${{ inputs.aplicar }}
+      PESO: ${{ inputs.peso }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -q numpy
+      - name: Traer el historial
+        run: |
+          git fetch -q --depth 1 origin datos
+          mkdir -p datos && git show FETCH_HEAD:historial.sqlite > datos/historial.sqlite
+      - name: Comparar modelos
+        run: |
+          a=(); [ "$APLICAR" = true ] && a+=(--aplicar); [ -n "$PESO" ] && a+=(--peso "$PESO")
+          python modelo/reentrenar.py datos/historial.sqlite --informe "$RUNNER_TEMP/informe.md" "${a[@]}"
+          cat "$RUNNER_TEMP/informe.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Guardar el modelo nuevo
+        if: env.APLICAR == 'true'
+        run: |
+          git add modelo
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm "Modelo reentrenado con los datos del bot"
+          git push -q origin HEAD:main
+      - name: Avisar con el informe
+        run: |
+          { cat "$RUNNER_TEMP/informe.md"; echo; echo "Para usar el modelo recomendado: Actions > Informe de reentrenamiento > Run workflow, tildar \"Reemplazar el modelo en uso\". Si no recomienda cambiar, no hay que hacer nada."; } > "$RUNNER_TEMP/aviso.md"
+          gh issue create --title "Informe de reentrenamiento $(date +%d/%m/%Y)" --body-file "$RUNNER_TEMP/aviso.md"

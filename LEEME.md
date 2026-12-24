@@ -70,6 +70,16 @@ vuelve al modelo de siempre. La Ruta 14 solo se muestra. Se corre después de `e
   alto, y vuelve atrás sola si empeora. A menos de 1 m del alerta, además, pide 5 días comparados con río alto y nunca baja la predicción.
 - Si el diario falla, la predicción sale igual.
 
+## Reentrenar el modelo (`modelo/reentrenar.py`)
+- **Informe:** el 3 de cada mes GitHub compara el modelo en uso con los candidatos y deja el resultado en Issues. No cambia nada solo.
+  Después de una crecida conviene pedirlo a mano: Actions > Informe de reentrenamiento > Run workflow.
+- **Aplicar un modelo:** lo mismo, tildando "Reemplazar el modelo en uso". Para volver atrás, revertir ese commit.
+- **Cuándo recomienda cambiar:** si mejora 2% o más en algo y no empeora más de 1% en nada (todos los días, río alto, y con pronósticos reales).
+- **Datos:** `actualizar_datos.py` suma lo anotado por el bot desde el 13/12/2026 (`nuevos.json`). `bajar_pronosticos.py` trae lo que se pronosticaba
+  1 a 7 días antes, desde 2024 (`pronosticos.json`); no hay archivo del caudal previsto, así que ahí se usa el ocurrido.
+- **Probado el 24/12/2026 para el río alto:** dar más peso a esos días baja el error con río alto 3 a 7%, pero sube el general 5 a 16% y da más avisos
+  de más. Sumar variables de caudal, suelo y lluvia no mejoró, y una segunda etapa solo para río alto detectaba menos crecidas.
+
 ## Copias del historial (`respaldo.py`)
 - Si no se puede leer la rama `datos`, la corrida se frena. Antes de subir se controla que el historial no esté dañado ni haya perdido registros.
 - La rama `respaldo` tiene una copia por día (30) y una por mes (todas).

@@ -3,10 +3,23 @@ import numpy as np
 from collections import defaultdict
 from datetime import date,timedelta
 sys.stdout.reconfigure(encoding='utf8')
-J=lambda f:json.load(open(f,encoding='utf8'))
-D0=date(2000,1,1);N=(date(2026,12,12)-D0).days+1
-ix=lambda s:(date.fromisoformat(s[:10])-D0).days
+import os
 from datetime import datetime
+D0=date(2000,1,1);ix=lambda s:(date.fromisoformat(s[:10])-D0).days
+# Días posteriores al 12/12/2026, anotados por el bot (actualizar_datos.py). Se suman a cada serie donde termina
+NU=json.load(open('nuevos.json',encoding='utf8')) if os.path.exists('nuevos.json') else {}
+N=ix(NU.get('hasta','2026-12-12'))+1
+def J(f):
+  d=json.load(open(f,encoding='utf8'))
+  if f=='medidores.json':
+    for k in ('rp39','rn130'):d[k].update({a:v for a,v in NU.get(k,{}).items() if a not in d[k]})
+  if f=='suelo.json':
+    for x,n in zip(d,NU.get('suelo',[])):x['v']=(x['v']+[None]*N)[:max(N,len(x['v']))];x['v']=[n.get((D0+timedelta(i)).isoformat()) if v is None else v for i,v in enumerate(x['v'])]
+  return d
+def sumar(a,k):
+  for d,v in NU.get(k,{}).items():
+    if 0<=ix(d)<N and np.isnan(a[ix(d)]):a[ix(d)]=v
+  return a
 def rd(f):
   out=[]
   for x in J(f):
@@ -14,7 +27,9 @@ def rd(f):
     if v is None or not -1<v<20: continue
     t=datetime.fromisoformat(x['timestart'].replace('Z',''))-timedelta(hours=3)
     out.append((t,float(v)))
-  return out
+  k={'h79.json':'concordia','h81.json':'concepcion','h72.json':'libres'}.get(f)
+  hay={t.date().isoformat() for t,_ in out} if k in NU else ()
+  return out+[(datetime.fromisoformat(d+'T12:00'),float(v)) for d,v in NU.get(k,{}).items() if d not in hay]
 def pna(f):
   s=re.sub(r'\s+',' ',re.sub('<[^>]*>',' ',open(f,encoding='utf8').read()))
   return [(datetime.fromisoformat(a+' '+b),float(c)) for a,b,c in re.findall(r'(\d{4}-\d\d-\d\d) (\d\d:\d\d) ([\d.]+) Mts',s)]
@@ -27,20 +42,28 @@ def daily(o):
       if i not in lt or t>=lt[i]:lt[i]=t;last[i]=v
   return mx,last
 g=rd('h83.json');p=pna('pna740y.html');print('PNA ciudad',len(p),p[-1],p[0])
-Cm,Cl=daily(g+p);Bm,Bl=daily(rd('h84.json'));_,Kl=daily(rd('h79.json'));_,Ul=daily(rd('h81.json'))
+Cm,Cl=daily(g+p);Bm,Bl=daily(rd('h84.json'))
+for k,a,b in (('ciudad',Cm,Cl),('boca',Bm,Bl)):
+  for d,(mx,ul) in NU.get(k,{}).items():
+    if 0<=ix(d)<N and np.isnan(a[ix(d)]):a[ix(d)],b[ix(d)]=mx,ul
+_,Kl=daily(rd('h79.json'));_,Ul=daily(rd('h81.json'))
 q=J('flh.json')['daily'];Q=np.full(N,np.nan)
 for t,v in zip(q['time'],q['river_discharge']):
   if v is not None and ix(t)<N:Q[ix(t)]=v
-R=np.zeros(N)
+sumar(Q,'caudal')
+BASE_N=ix('2026-12-12')+1;R=np.zeros(BASE_N)
 for k in '1234':
-  d=J(f'p{k}.json')['daily'];R+=np.array([x or 0 for x in d['precipitation_sum']][:N])/4
+  d=J(f'p{k}.json')['daily'];R+=np.array([x or 0 for x in d['precipitation_sum']][:BASE_N])/4
+completa=lambda a,k:sumar(np.r_[a,np.full(N-BASE_N,np.nan)],k)
+R=completa(R,'lluvia')
 def wind(f):
-  h=J(f)['hourly'];n=N*24
+  h=J(f)['hourly'];n=BASE_N*24
   s=np.array([x if x is not None else 0 for x in h['wind_speed_10m']][:n],float);a=np.radians(np.array([x if x is not None else 0 for x in h['wind_direction_10m']][:n],float))
   # componente desde el SE, con signo y cuadratica (tension de arrastre)
   c=s*np.cos(a-math.radians(135));e=s*np.cos(a-math.radians(180))
   return (c*np.abs(c)/100).reshape(-1,24).mean(1),(e*np.abs(e)/100).reshape(-1,24).mean(1)
 WP,SP=wind('w_plata.json');WB,SB=wind('w_boca.json')
+WP,SP,WB,SB=(completa(a,k) for a,k in ((WP,'WP'),(SP,'SP'),(WB,'WB'),(SB,'SB')))
 lq=np.log1p(Q)
 def at(a,i):return a[i] if 0<=i<N else np.nan
 def feats(i,h):
