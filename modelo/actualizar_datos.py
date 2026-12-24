@@ -73,7 +73,7 @@ def alturas(con, a, hoy):
 def main(historial, hoy=None):
     hoy = hoy or date.today()
     viejo = json.loads(ARCH.read_text(encoding="utf8")) if ARCH.exists() else {}
-    a = max(INICIO, hoy - timedelta(days=45)) if viejo else INICIO
+    a = max(INICIO, min(hoy - timedelta(days=45), date.fromisoformat(viejo["hasta"]))) if viejo else INICIO      # sin dejar huecos
     if not Path(historial).is_file():
         sys.exit(f"No existe {historial}")
     con = sqlite3.connect(historial)

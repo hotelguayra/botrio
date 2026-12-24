@@ -1,8 +1,16 @@
 name: Panel de crecidas
+run-name: "Panel de crecidas${{ inputs.pedido && format(' [{0}]', inputs.pedido) || '' }}"
 on:
   schedule:
     - cron: "17 * * * *"   # cada hora, a los 17 minutos
   workflow_dispatch:
+    inputs:                # los completa el panel de control
+      orden:
+        type: string
+        default: ""
+      pedido:
+        type: string
+        default: ""
   push:
     branches: [main]
 permissions:
@@ -37,13 +45,29 @@ jobs:
           echo "DATOS_SHA=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_ENV"
           mkdir -p datos && git archive FETCH_HEAD | tar -x -C datos
           cp datos/historial.sqlite "$RUNNER_TEMP/previo.sqlite"
+      - name: Cumplir la orden del panel de control
+        id: orden
+        if: inputs.orden != ''
+        continue-on-error: true                    # el panel se actualiza igual; el último paso informa la falla
+        env:
+          VAPID_PRIVADA: ${{ secrets.VAPID_PRIVADA }}
+        run: |
+          if python control.py falta; then pip install -q pywebpush==2.5.0; fi
+          python control.py orden
       - name: Actualizar panel y avisar
         env:
+          VAPID_PRIVADA: ${{ secrets.VAPID_PRIVADA }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           python bot.py
-          mkdir sitio && cp panel.html sitio/index.html && cp web/* sitio/
+          mkdir sitio && cp panel.html sitio/index.html && cp web/* estado.json sitio/
+      - name: Notificaciones
+        continue-on-error: true
+        env:
+          VAPID_PRIVADA: ${{ secrets.VAPID_PRIVADA }}
+        run: |
+          if python control.py falta; then pip install -q pywebpush==2.5.0; python control.py enviar; fi
       - name: Guardar historial
         run: |
           python respaldo.py verificar "$RUNNER_TEMP/previo.sqlite" datos/historial.sqlite
@@ -86,3 +110,6 @@ jobs:
       - id: pub2
         if: steps.pub.outcome == 'failure'
         uses: actions/deploy-pages@v4
+      - name: Resultado de la orden
+        if: steps.orden.outcome == 'failure'
+        run: echo "::error::No se pudo cumplir la orden del panel de control"; exit 1

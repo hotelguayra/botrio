@@ -30,7 +30,9 @@ def tablas(con):
       create table if not exists fallas(dia, fuente, estado, veces, primary key(dia,fuente,estado));
       create table if not exists descartadas(lugar, t, v, motivo, primary key(lugar,t));
       create table if not exists viento_medido(t primary key, vel, raf, dir);
-      create table if not exists viento_dia(fecha primary key, plata, boca);""")
+      create table if not exists viento_dia(fecha primary key, plata, boca);
+      create table if not exists avisos_modelo(id primary key, t, tipo, texto, accion, notificar, enviado);
+      create table if not exists memoria(clave primary key, valor);""")
     con.commit()
 
 
@@ -105,7 +107,7 @@ def fotos(con, desde):
     return {b: json.loads(x) for b, x in con.execute("select base, datos from entradas where foto='ultima' and base>=? order by emitida", (desde,))}
 
 
-def evaluar(con, hoy, niveles, real=None):
+def evaluar(con, hoy, niveles, real=None, apagadas=()):
     """Cada mejora contra la predicción de siempre, en los mismos casos de los últimos VENTANA días."""
     real, c = real or reales(con, hoy), defaultdict(dict)
     for b, l, f, var, ce, mi, ma in con.execute("select base,lugar,fecha,variante,central,minimo,maximo from pruebas where fecha>=? and fecha<?",
@@ -132,6 +134,8 @@ def evaluar(con, hoy, niveles, real=None):
                     ok_alto = not alto or err(alto, 3) <= err(alto, 2)
                 r.update(antes=round(a, 3), con=round(n, 3), activa=r["dias"] >= DIAS and ok and ok_alto)
                 r["cerca_alerta"] = r["activa"] and r["dias_alto"] >= DIAS_ALTO
+            if var in apagadas:                      # apagada desde el panel de control: se sigue probando, pero no se usa
+                r.update(activa=False, cerca_alerta=False, apagada=True)
             sal[l][var] = r
         a, b = sal[l]["pesos"], sal[l]["lluvia"]     # las dos mueven el valor central y se probaron por separado: queda la mejor
         if a["activa"] and b["activa"]:
@@ -139,10 +143,10 @@ def evaluar(con, hoy, niveles, real=None):
     return sal
 
 
-def preparar(con, hoy, niveles, modelos):
+def preparar(con, hoy, niveles, modelos, apagadas=()):
     """Lo aprendido hasta hoy con días terminados. Sin casos, todo queda en "no cambiar nada"."""
     real, desde = reales(con, hoy), mas(hoy, -VENTANA)
-    est = {"pesos": {}, "lluvia": {}, "rango": {}, "niveles": niveles, "evaluacion": evaluar(con, hoy, niveles, real)}
+    est = {"pesos": {}, "lluvia": {}, "rango": {}, "niveles": niveles, "evaluacion": evaluar(con, hoy, niveles, real, apagadas)}
     e, F = defaultdict(list), fotos(con, desde)
     for b, x in F.items():
         for l in LUGARES:
@@ -293,6 +297,42 @@ def frase(d):
     if d["lluvia"].get("mejor"):
         s.append(f"Lluvia: el que más se acercó fue {d['lluvia']['mejor']}.")
     return s
+
+
+def avisar(con, t, est, informe, ac, fuentes):
+    """Avisos para quien maneja el bot. Cada uno sale una sola vez: `memoria` guarda cómo estaba todo la última vez."""
+    viejo, nuevo, sal = dict(con.execute("select clave, valor from memoria")), {}, []
+    def cambio(clave, valor, inicial):
+        nuevo[clave] = str(valor)
+        return viejo.get(clave, str(inicial)) != str(valor)
+    for v, nom in VARIANTES.items() if est else ():
+        for l in LUGARES:
+            x = est["evaluacion"][l][v]
+            if cambio(f"mejora {v} {l}", x["activa"], False) and not x.get("apagada"):
+                sal.append(("mejora", f"{NOMBRE[l]}: {'empezó a usar' if x['activa'] else 'dejó de usar'} la mejora \"{nom.lower()}\", "
+                            + ("porque viene acertando más." if x["activa"] else "porque ya no acierta más."), 0, 1))
+    if informe and cambio("informe", informe["id"], ""):
+        sal.append({"aplicar": ("modelo", "Ya está en uso el modelo nuevo.", 0, 1), "volver": ("modelo", "Volvió a usarse el modelo anterior.", 0, 1)}.get(
+            informe["accion"], ("informe", "Hay un modelo mejor para aprobar.", 1, 1) if informe["recomienda"] else
+            ("informe", "Salió el informe del modelo: no hay que hacer nada.", 0, 0)))
+    if ac:
+        dias = ac["dias"]
+        if cambio("confianza", dias >= 21, False) and dias >= 21:
+            sal.append(("confianza", "Ya hay 21 días comparados: se puede ver si el bot es confiable.", 0, 1))
+    ayer = con.execute("select fecha, datos from diario order by fecha desc limit 1").fetchone()
+    if ayer:
+        d = json.loads(ayer[1])
+        for k in fuentes:
+            mal = (d["corridas"] or 0) >= 10 and d["fallas"].get(k, 0) >= .9 * d["corridas"]
+            if cambio(f"fuente {k}", mal, False) and mal:
+                sal.append(("fuente", f"El {ayer[0][8:]}/{ayer[0][5:7]} no respondió en todo el día: {fuentes[k]['nombre'].split(':')[0]}.", 0, 0))
+    con.executemany("insert or ignore into avisos_modelo values(?,?,?,?,?,?,null)", [(f"{t} {i}", t, *x) for i, x in enumerate(sal)])
+    con.executemany("insert or replace into memoria values(?,?)", nuevo.items())
+    con.commit()
+
+
+def ultimos_avisos(con, n=20):
+    return [dict(zip(("t", "tipo", "texto", "accion"), x)) for x in con.execute("select t,tipo,texto,accion from avisos_modelo order by t desc, id desc limit ?", (n,))]
 
 
 def resumen(con, hoy, est, fuentes, dias=14):

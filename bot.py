@@ -13,6 +13,7 @@ BASE = Path(__file__).resolve().parent
 DATOS = BASE / "datos"
 CACHE = DATOS / "cache"
 import aprender
+import control
 import diario
 from modelo import tiempos
 
@@ -1138,7 +1139,7 @@ def main():
     niveles = {l: NIVELES_PNA[l][0] for l in aprender.LUGARES}
     try:
         diario.tablas(con)
-        mej = diario.preparar(con, hoy, niveles, MODELOS)
+        mej = diario.preparar(con, hoy, niveles, MODELOS, control.ajustes()["apagadas"])
     except Exception as e:                           # el diario nunca frena la predicción
         print(f"[mejoras] {type(e).__name__}: {e}", file=sys.stderr)
     try:
@@ -1185,6 +1186,15 @@ def main():
                 f["suelo"] = None if f["suelo"] is None else puesto_suelo("propia", f["suelo"])
         except Exception as e:
             print(f"[aprendizaje] {type(e).__name__}: {e}", file=sys.stderr)
+    informe, avisos_mod = None, []
+    try:
+        f = BASE / "modelo" / "informe.json"
+        informe = json.loads(f.read_text(encoding="utf8")) if f.exists() else None
+        diario.avisar(con, ahora().isoformat(timespec="minutes"), mej, informe, ac, estado)
+        avisos_mod = diario.ultimos_avisos(con)
+    except Exception as e:
+        con.rollback()
+        print(f"[avisos del modelo] {type(e).__name__}: {e}", file=sys.stderr)
     aviso = "omitido" if "--sin-avisos" in sys.argv else telegram(con, datos, pred, alerta, estado)
     medidos = con.execute("select desde, hasta, fecha, altura, dias from traslados order by fecha desc limit 8").fetchall()
     his = historia(con)
@@ -1201,7 +1211,8 @@ def main():
     panel = {"generado": ahora().isoformat(timespec="minutes"), "alerta": alerta, "alturas": pna, "historia": his, "pred": pred,
              "lluvia": lluvia, "cuenca": {MODELOS[m]: v for m, v in pron["cuenca"].items()} if pron else None,
              "glofas": datos["glofas"], "sud": sud, "salto": datos["salto"], "comunicado": datos["comunicado"], "smn": datos["smn"], "arriba": datos["arriba"], "medidores": datos["medidores"], "esc_med": MED["escala"], "apartadas": datos["apartadas"], "ina": datos["ina"], "fuentes": estado,
-             "aciertos": ac, "previstas": pre, "aprendizaje": apr, "diario": dia_a_dia, "suelo": resumen_suelo(datos, pred),
+             "aciertos": ac, "previstas": pre, "aprendizaje": apr, "diario": dia_a_dia, "por_aprobar": bool(informe and informe["recomienda"]),
+             "nuevo_modelo": next((x for x in avisos_mod if x["tipo"] in ("mejora", "modelo") and x["t"] >= (ahora() - timedelta(days=3)).isoformat()), None), "suelo": resumen_suelo(datos, pred),
              "tiempos": {"tramos": SUELO["tiempos"], "medidos": medidos}, "umbrales": CFG["umbrales"],
              "uruguay": {"geo": GEO_URUGUAY, "lluvia": datos["lluvia_uruguay"]},
              "viento_region": datos["viento_region"], "viento_obs": datos["viento_obs"], "viento_hora": viento_horario(pron),
@@ -1210,6 +1221,11 @@ def main():
     tmp = BASE / "panel.tmp"
     tmp.write_text((BASE / "plantilla.html").read_text(encoding="utf8").replace("/*DATOS*/null", js), encoding="utf8")
     os.replace(tmp, BASE / "panel.html")
+    # Lo que lee el panel de control (web/control.html)
+    (BASE / "estado.json").write_text(json.dumps({"generado": panel["generado"], "aciertos": ac and {k: ac[k] for k in ("dias", "desde", "lugares")},
+        "ajuste": apr and apr["ajuste"], "diario": dia_a_dia, "informe": informe, "avisos": avisos_mod, "apagadas": control.ajustes()["apagadas"],
+        "modelo": json.loads((BASE / "modelo" / "version.json").read_text(encoding="utf8")), "anterior": (BASE / "modelo" / "anterior" / "version.json").exists(),
+        "fuentes": estado, "clave_avisos": CFG.get("vapid_publica"), "avisos_listos": bool(os.environ.get("VAPID_PRIVADA"))}, ensure_ascii=False), encoding="utf8")
     print(txt)
     print(f"\nTelegram: {aviso}. Panel: {BASE / 'panel.html'}")
 

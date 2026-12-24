@@ -1,10 +1,12 @@
 """Reentrena con lo que el bot fue anotando y compara con el modelo en uso. No cambia nada si no se le pide.
   python modelo/reentrenar.py datos/historial.sqlite                 actualiza datos, compara y escribe informe.md
   python modelo/reentrenar.py datos/historial.sqlite --aplicar       además reemplaza los archivos del modelo
+  python modelo/reentrenar.py --volver                               vuelve al modelo anterior
+  --si-conviene   con --aplicar: solo si el informe lo recomienda
   --peso 8     cuánto pesan los días de río alto (el modelo en uso: 4)      --sin-bajar   usa los datos ya bajados"""
 import argparse, json, math, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
@@ -61,11 +63,43 @@ def conviene(a, b):
     return max(c) <= .01 and min(c) <= -.02 and all(b[l]["detecta"] >= a[l]["detecta"] - .02 for l in a)
 
 
+def copiar(a, b):
+    b.mkdir(exist_ok=True)
+    for n in (*SALIDAS, "version"):
+        shutil.copy(a / f"{n}.json", b / f"{n}.json")
+
+
+def anotar(**x):
+    """Lo que muestran el panel y el panel de control."""
+    t = datetime.now(timezone(timedelta(hours=-3))).strftime("%Y-%m-%dT%H:%M:%S")
+    (BASE / "informe.json").write_text(json.dumps({"id": t, "fecha": t[:16], **x}, ensure_ascii=False, indent=1) + "\n", encoding="utf8")
+
+
+def volver():
+    """Cambia el modelo en uso por el anterior (y al revés: se puede deshacer)."""
+    ant = BASE / "anterior"
+    if not (ant / "version.json").exists():
+        sys.exit("No hay un modelo anterior guardado")
+    with tempfile.TemporaryDirectory() as t:
+        copiar(BASE, Path(t)); copiar(ant, BASE); copiar(Path(t), ant)
+    v = json.loads((BASE / "version.json").read_text(encoding="utf8"))
+    f = BASE / "informe.json"
+    x = json.loads(f.read_text(encoding="utf8")) if f.exists() else {}
+    anotar(**{k: y for k, y in x.items() if k not in ("id", "fecha")} | {"accion": "volver", "recomienda": False, "candidato": None, "en_uso": None})
+    return f"# Modelo anterior\n\nVolvió a usarse el modelo con datos hasta {v['hasta']} y peso {v['peso']}.\n"
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("historial"); p.add_argument("--aplicar", action="store_true"); p.add_argument("--peso", type=int)
+    p.add_argument("historial", nargs="?"); p.add_argument("--volver", action="store_true"); p.add_argument("--si-conviene", action="store_true"); p.add_argument("--aplicar", action="store_true"); p.add_argument("--peso", type=int)
     p.add_argument("--sin-bajar", action="store_true"); p.add_argument("--informe", default="informe.md")
     o = p.parse_args()
+    if o.volver:
+        s = volver()
+        Path(o.informe).write_text(s, encoding="utf8")
+        return print(s)
+    if not o.historial:
+        p.error("falta el historial")
     if not o.sin_bajar:
         with ThreadPoolExecutor(2) as e:
             for x in [e.submit(correr, BASE.parent, BASE / "actualizar_datos.py", Path(o.historial).resolve()), e.submit(correr, BASE.parent, BASE / "bajar_pronosticos.py")]:
@@ -102,11 +136,18 @@ def main():
                 x = R["en uso"][f"{l}_{h}"]
                 s.append(f"- {nom}, {h} {'día' if h == 1 else 'días'} antes: {x['n_nuevos']} casos, error {num(x['nuevos'], 2)} m; suponiendo que el río no cambia, {num(x['nuevos_persistencia'], 2)} m.")
         s += ["", f"{R['en uso']['ciudad_3']['n_altos']} días de río alto en la ciudad y {R['en uso']['boca_3']['n_altos']} en la Boca desde 2000."]
-        if o.aplicar:
+        aplica = o.aplicar and bool(mejor or not o.si_conviene)
+        if aplica:
+            copiar(BASE, BASE / "anterior")          # para poder volver atrás
             for n in SALIDAS:
                 shutil.copy(nuevo / f"{n}.json", BASE / f"{n}.json")
             (BASE / "version.json").write_text(json.dumps({"hasta": hasta, "peso": peso}) + "\n", encoding="utf8")
             s += ["", f"**Aplicado:** modelo con peso {peso} y datos hasta {hasta}."]
+        elif o.aplicar:
+            s += ["", "**No se aplicó nada:** con los datos de hoy el informe no recomienda cambiar."]
+        elegido = f"peso {peso}" if aplica else mejor or f"peso {uso['peso']}"
+        anotar(accion="aplicar" if aplica else "informar", recomienda=bool(mejor) and not aplica, hasta=hasta, peso=casos[elegido][0],
+               en_uso=M[elegido if aplica else "en uso"], candidato=None if aplica else M[elegido], altos={l: R["en uso"][f"{l}_3"]["n_altos"] for l in ("ciudad", "boca")})
     Path(o.informe).write_text("\n".join(s) + "\n", encoding="utf8")
     print("\n".join(s))
 

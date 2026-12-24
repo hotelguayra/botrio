@@ -71,14 +71,26 @@ vuelve al modelo de siempre. La Ruta 14 solo se muestra. Se corre después de `e
 - Si el diario falla, la predicción sale igual.
 
 ## Reentrenar el modelo (`modelo/reentrenar.py`)
-- **Informe:** el 3 de cada mes GitHub compara el modelo en uso con los candidatos y deja el resultado en Issues. No cambia nada solo.
-  Después de una crecida conviene pedirlo a mano: Actions > Informe de reentrenamiento > Run workflow.
-- **Aplicar un modelo:** lo mismo, tildando "Reemplazar el modelo en uso". Para volver atrás, revertir ese commit.
+- **Informe:** el 3 de cada mes GitHub compara el modelo en uso con los candidatos. El resultado queda en Issues y en el panel de control. No cambia
+  nada solo. Después de una crecida conviene pedirlo desde el panel de control.
+- **Aprobar o volver atrás:** desde el panel de control. Al aprobar repite la comparación y cambia el modelo solo si sigue conviniendo. El
+  anterior queda en `modelo/anterior`. También se puede desde Actions > Informe de reentrenamiento, con `aplicar` o `volver`.
 - **Cuándo recomienda cambiar:** si mejora 2% o más en algo y no empeora más de 1% en nada (todos los días, río alto, y con pronósticos reales).
 - **Datos:** `actualizar_datos.py` suma lo anotado por el bot desde el 13/12/2026 (`nuevos.json`). `bajar_pronosticos.py` trae lo que se pronosticaba
   1 a 7 días antes, desde 2024 (`pronosticos.json`); no hay archivo del caudal previsto, así que ahí se usa el ocurrido.
 - **Probado el 24/12/2026 para el río alto:** dar más peso a esos días baja el error con río alto 3 a 7%, pero sube el general 5 a 16% y da más avisos
   de más. Sumar variables de caudal, suelo y lluvia no mejoró, y una segunda etapa solo para río alto detectaba menos crecidas.
+
+## Panel de control (`web/control.html`)
+- **Dirección:** https://hotelguayra.github.io/botrio/control.html, o el botón Control del panel. Lo que muestra sale de `estado.json`.
+- **Qué se puede hacer:** actualizar, pedir un informe, aprobar un modelo, volver al anterior y apagar o prender cada mejora en prueba.
+- **Quién puede:** la página es pública, pero los botones piden una clave de GitHub (fine-grained, solo botrio, permiso Actions). Queda guardada
+  solo en el navegador donde se cargó y dura un año. Para anularla: GitHub > Settings > Developer settings > Fine-grained tokens.
+- **No agregar scripts de otros sitios al panel:** podrían leer esa clave. Por eso Windguru va como página incrustada.
+- **Avisos (`diario.avisar`):** modelo para aprobar, cambio de modelo, mejora que se empieza o deja de usar, 21 días comparados y fuentes
+  caídas todo un día. Los de aprendizaje llegan también como notificación (`control.py`). No avisa crecidas.
+- **Notificaciones:** la clave privada es el secreto `VAPID_PRIVADA` y la pública está en `config.json`. Si se cambian, hay que volver a activarlas
+  en cada dispositivo. Los dispositivos se guardan cifrados en la rama `datos` (10 como máximo).
 
 ## Copias del historial (`respaldo.py`)
 - Si no se puede leer la rama `datos`, la corrida se frena. Antes de subir se controla que el historial no esté dañado ni haya perdido registros.

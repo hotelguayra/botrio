@@ -90,7 +90,8 @@ a{color:var(--link)}summary{cursor:pointer;font-weight:600}
 .tramo .b{display:flex;align-items:center;gap:8px;font-size:.85rem;margin-top:3px}.tramo .b>span:first-child{width:64px;color:var(--ink2)}
 .tramo .b .bar{flex:1;height:14px;border-radius:5px;background:var(--surface2);overflow:hidden}.tramo .b .bar>div{height:100%;border-radius:5px;background:var(--c)}
 .tramo .b .bar>div.pr{background:repeating-linear-gradient(135deg,var(--c) 0 6px,color-mix(in srgb,var(--c) 55%,transparent) 6px 9px)}
-.wg{min-height:120px;overflow-x:auto}
+.wg{min-height:120px;overflow-x:auto}.wgf{display:block;width:100%;height:185px;border:0;border-radius:10px}
+.avmod{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--surface);border:1px solid var(--line);border-left:8px solid var(--e2);border-radius:14px;padding:10px 14px;margin-bottom:14px;font-size:.93rem}.avmod a{white-space:nowrap;padding:8px 0;font-weight:600}
 /* tres pantallas: Ahora (medido), Predicción y Más */
 .vista[hidden]{display:none}.vista>h1{margin-top:4px}.act{color:var(--ink2);font-size:.85rem;font-weight:500}
 nav a{display:flex;align-items:center;gap:7px;padding:8px 14px;font-weight:600}nav a svg{width:20px;height:20px;flex:none}
@@ -156,7 +157,7 @@ h2 .real,h2 .prv,h1 .real,h1 .prv{vertical-align:4px;margin-left:6px}
 @media(max-width:1000px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.g3t{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:700px){
  body{padding-bottom:calc(66px + env(safe-area-inset-bottom))}main{padding:12px 12px 24px}.card{padding:14px;border-radius:14px}section.sec{margin-top:28px}
- nav{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(3,1fr);gap:6px;overflow:visible}
+ nav{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(4,1fr);gap:6px;overflow:visible}
  nav a{flex-direction:column;gap:1px;padding:5px 4px;border-radius:12px;font-size:.78rem;justify-content:center;min-height:50px}nav a svg{width:22px;height:22px}
  header{backdrop-filter:none;background:var(--page)}.hd{padding:9px 12px;flex-wrap:nowrap}.hd .t{flex:1;font-size:1rem;gap:8px}
  .tiles{gap:10px}.tile{padding:10px 11px}.tile .v,.num{font-size:1.85rem}
@@ -183,7 +184,7 @@ h2 .real,h2 .prv,h1 .real,h1 .prv{vertical-align:4px;margin-left:6px}
 </head>
 <body>
 <header><div class="hd"><div class="t" id="ht">Río Gualeguaychú</div><span class="act" id="act"></span><nav aria-label="Pantallas">
-<a href="#ahora" data-v="ahora"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9c2 0 2-2 4.5-2S10 9 12 9s2.5-2 4.5-2S19 9 21 9M3 16c2 0 2-2 4.5-2s2.5 2 4.5 2 2.5-2 4.5-2 2.5 2 4.5 2"/></svg>Ahora</a><a href="#prediccion" data-v="pred"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18l5-6 4 3" /><path d="M13 15l7-9" stroke-dasharray="2.5 3.5"/><path d="M15 6h5v5"/></svg>Predicción</a><a href="#mas" data-v="mas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg>Más</a></nav></div><div id="sub" role="navigation" aria-label="Temas de esta pantalla" hidden></div></header>
+<a href="#ahora" data-v="ahora"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9c2 0 2-2 4.5-2S10 9 12 9s2.5-2 4.5-2S19 9 21 9M3 16c2 0 2-2 4.5-2s2.5 2 4.5 2 2.5-2 4.5-2 2.5 2 4.5 2"/></svg>Ahora</a><a href="#prediccion" data-v="pred"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18l5-6 4 3" /><path d="M13 15l7-9" stroke-dasharray="2.5 3.5"/><path d="M15 6h5v5"/></svg>Predicción</a><a href="#mas" data-v="mas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg>Más</a><a href="control.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.5"/><circle cx="8" cy="16" r="2.5"/></svg>Control</a></nav></div><div id="sub" role="navigation" aria-label="Temas de esta pantalla" hidden></div></header>
 <main id="m"></main>
 <div id="tip" role="status"></div>
 <script>
@@ -229,6 +230,8 @@ const chance=p=>p.chance<.1?"Baja":p.chance<.4?"Media":"Alta";
 const A=D.alerta,viejo=(Date.now()-T(D.generado))/36e5;
 // Cada pantalla junta su contenido; H apunta a la que se está armando
 const V={ahora:[],pred:[],mas:[]};let H=V.ahora;
+const AVMOD=D.por_aprobar?"El bot tiene un modelo mejor para aprobar.":D.nuevo_modelo?.texto;
+if(AVMOD)H.push(`<div class="avmod"><span>${$(AVMOD)}</span><a href="control.html">Ver</a></div>`);
 const REAL='<span class="real">Medido</span>',PREV='<span class="prv">Previsto</span>',cel=innerWidth<=700,WG=cel?360:520;
 document.getElementById("ht").innerHTML=`Río Gualeguaychú ${pill(A.general.nivel)}`;
 document.getElementById("act").textContent=(cel?"":"Actualizado ")+(D.generado.slice(0,10)==new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10)?"":fd(D.generado)+" ")+D.generado.slice(11)+" h";
@@ -717,7 +720,7 @@ H=M.apr;
 H.push(`<div class="card"><h3>Límites de la predicción</h3><ul><li>Usa alturas, caudal, lluvia y viento desde el año 2000. A 3 días, el error medio fue de 0,28 m en la ciudad y 0,25 m en la Boca.</li><li>Con el río alto se equivoca más y tiende a quedarse corta. En la ciudad no anticipó cerca de la mitad de las llegadas al alerta.</li><li>Esas pruebas usaron lluvia y viento ya ocurridos. Con pronósticos, el error real es mayor.</li><li>No calcula hasta dónde llega el agua en cada barrio.</li></ul></div>`);
 if(D.diario){const A=D.diario,LN={ciudad:"Ciudad",boca:"Boca"},fila=x=>`<li class="dfila"><p class="z"><b>${ds(x.fecha)}</b></p><p class="z"><span class="real">Medido</span> ${Object.entries(x.medido).map(([l,v])=>`${LN[l]} <b>${n(v[0])} m</b> <span class="sub">${v[1]} h</span>`).join(" · ")}${x.lluvia==null?"":` · lluvia ${n(x.lluvia,0)} mm`}</p>${x.frases.length?x.frases.map(t=>`<p class="z">${$(t)}</p>`).join(""):'<p class="sub z">Sin predicción guardada para comparar.</p>'}${x.eventos.length?`<p class="sub z">Ese día: ${$(x.eventos.join(", "))}.</p>`:""}${x.fallas.length?`<p class="sub z">Fuentes que fallaron: ${$(x.fallas.join(", "))}.</p>`:""}${x.descartadas?`<p class="sub z">Lecturas descartadas: ${x.descartadas}.</p>`:""}</li>`;
   const va=(p,v)=>p.clave=="rango"?`${n(v*100,0)}% dentro`:`${n(v*100,1)} cm`;
-  H.push(`<div class="card" id="diario"><h3>Qué aprendió</h3><p class="sub">Lo que el bot anota al terminar cada día.</p>${A.filas.length?`<ul class="dlista">${A.filas.slice(0,3).map(fila).join("")}</ul>${A.filas.length>3?`<details><summary>Días anteriores</summary><ul class="dlista">${A.filas.slice(3).map(fila).join("")}</ul></details>`:""}`:"<p>Todavía no hay días terminados.</p>"}
+  H.push(`<div class="card" id="diario"><h3>Qué aprendió</h3><p class="sub">Lo que el bot anota al terminar cada día. <a href="control.html">Manejar el bot</a></p>${A.filas.length?`<ul class="dlista">${A.filas.slice(0,3).map(fila).join("")}</ul>${A.filas.length>3?`<details><summary>Días anteriores</summary><ul class="dlista">${A.filas.slice(3).map(fila).join("")}</ul></details>`:""}`:"<p>Todavía no hay días terminados.</p>"}
   ${A.pruebas.length?`<details><summary>Mejoras en prueba</summary><p>Se calculan en cada corrida sin cambiar la predicción. Cada una se empieza a usar sola con ${A.meta} días comparados, si acierta más y no empeora con el río alto. Si después empeora, se deja de usar.</p><ul>${A.pruebas.map(p=>`<li><b>${$(p.nombre)}</b>${Object.entries(p.lugares).map(([l,q])=>`<div class="sub">${LN[l]}: ${q.activa?`<b>en uso${q.cerca_alerta?"":", salvo cerca del alerta"}</b>, `:""}${q.dias} de ${A.meta} días${q.dias?`; ${p.clave=="rango"?"":"error "}${va(p,q.antes)} sin la mejora, ${va(p,q.con)} con ella`:""}</div>`).join("")}</li>`).join("")}</ul></details>`:""}</div>`)}
 if(D.aprendizaje){const A=D.aprendizaje,cm=x=>(x>0?"+":x<0?"−":"")+Math.abs(Math.round(x*100))+" cm";
   const porque=f=>{const c=f.causas,s=[];if(c){const t=Object.entries({"la lluvia":c.lluvia,"el viento":c.viento,"el caudal previsto":c.caudal,"otras causas":c.resto}).filter(x=>Math.abs(x[1])>=.03).sort((x,y)=>Math.abs(y[1])-Math.abs(x[1]));
@@ -753,7 +756,7 @@ if(cel){document.documentElement.classList.add("cel");const id=x=>document.getEl
     const d=document.createElement("details"),z=document.createElement("summary");d.className="pleg";z.append(c.querySelector("h3"));d.append(z,...c.childNodes);c.append(d)}}
 function ir(primera){const h=decodeURIComponent(location.hash.slice(1)),el=RUTA[h]||!h?null:document.getElementById(h),v=RUTA[h]||el?.closest(".vista")?.id.slice(2)||"ahora",cambia=v!=vista;vista=v;
   document.querySelectorAll(".vista").forEach(x=>x.hidden=x.id!="v-"+v);
-  document.querySelectorAll("nav a").forEach(a=>a.dataset.v==v?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current"));
+  document.querySelectorAll("nav a[data-v]").forEach(a=>a.dataset.v==v?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current"));
   let tab=0,arriba=!el;
   if(cel){const ts=SUB[v],b=document.getElementById("sub");tab=+(el?.closest("[data-tab]")?.dataset.tab||0);arriba=!el||ts[tab][1]==h;
     for(const c of document.getElementById("v-"+v).children)c.hidden=c.dataset.tab!=tab;
@@ -763,7 +766,7 @@ function ir(primera){const h=decodeURIComponent(location.hash.slice(1)),el=RUTA[
 addEventListener("hashchange",()=>ir());
 document.addEventListener("click",e=>{
   const l=e.target.closest(".tile");if(l){elegir("alt",l.dataset.alt);if(location.hash=="#alturas")ir()}
-  const n=e.target.closest("nav a,#sub a");if(n&&n.hash==location.hash)scrollTo({top:0});
+  const n=e.target.closest("nav a[data-v],#sub a");if(n&&n.hash==location.hash)scrollTo({top:0});
   const pb=e.target.closest("button[data-pb]");if(pb)elegir("pb",pb.dataset.pb);
   const b=e.target.closest(".seg button");if(b)for(const k in ST)if(b.dataset[k]!=null)elegir(k,b.dataset[k])});
 document.addEventListener("change",e=>{if(e.target.id=="pb"){elegir("pb",e.target.value);document.getElementById("pb").focus()}});
@@ -779,10 +782,10 @@ const tp=document.getElementById("tip");
 for(const ev of ["pointermove","pointerdown"])document.addEventListener(ev,e=>{const t=e.target.closest?.("[data-t]");if(!t){tp.style.display="none";return}
   tp.textContent=tips[t.dataset.t];tp.style.display="block";tp.style.left=Math.min(e.clientX+14,innerWidth-tp.offsetWidth-8)+"px";tp.style.top=Math.max(8,Math.min(e.clientY+14,innerHeight-tp.offsetHeight-8))+"px"});
 // Cuadro oficial de Windguru: se carga desde su sitio recién al abrir Predicción
-function windguru(){const uid="wg_fwdg_70821_3_"+Date.now(),w=document.getElementById("wg");if(!w)return;
-  const ph=document.createElement("script");ph.id=uid;w.appendChild(ph);
-  const arg=["s=70821","m=3","uid="+uid,"wj=kmh","tj=c","waj=m","tij=cm","odh=0","doh=24","fhours=240","hrsm=2","vt=forecasts","lng=es","idbs=1","p=WINDSPD,GUST,SMER,APCP1s"];
-  const sc=document.createElement("script");sc.src="https://www.windguru.cz/js/widget.php?"+arg.join("&");sc.async=true;document.body.appendChild(sc)}
+// Se incrusta su página y no su script: el código externo no debe correr en este sitio, donde el panel de control guarda la clave
+function windguru(){const w=document.getElementById("wg");if(!w)return;const f=document.createElement("iframe");
+  f.src="https://www.windguru.cz/widget-fcst-iframe.php?"+["s=70821","m=3","uid=wg_fwdg_70821_3","wj=kmh","tj=c","waj=m","tij=cm","odh=0","doh=24","fhours=240","hrsm=2","vt=forecasts","lng=es","idbs=1","p=WINDSPD,GUST,SMER,APCP1s"].join("&");
+  f.title="Pronóstico de Windguru para la Boca";f.className="wgf";w.appendChild(f)}
 ir(true);
 </script>
 </body>
