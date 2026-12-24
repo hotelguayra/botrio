@@ -112,6 +112,9 @@ Tiene tres pantallas, iguales en PC y celular (en el celular, con los botones de
 
 ## Colores del panel
 Una sola escala para todo: **verde** (poco o normal), **amarillo**, **naranja**, **rojo** (mucho) y **violeta** (extremo); gris es sin dato.
+En **¿Viene sudestada?** el color junta dirección y velocidad (`cdir` en `plantilla.html`): celeste y azul, a favor (norte a oeste); verde, de
+costado o flojo; del este al sur, de amarillo a violeta. Naranja empieza en el umbral de `config.json`.
+
 El viento sigue a Windguru (cortes en 28, 39, 48 y 57 km/h, unos 15, 21, 26 y 31 nudos) y la lluvia de un día a Hidráulica
 (0, 1 a 40, 41 a 80 y más de 80 mm). En altura, rojo es llegar al alerta y violeta, a la evacuación. Los cortes están en
 `plantilla.html` (`ESC`) y se ven en el panel, en "Referencia de colores".

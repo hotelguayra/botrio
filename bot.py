@@ -819,7 +819,7 @@ def sudestada(pron):
     orden = ["sin señales", "posible", "probable"]
     return {"modelos": sal["plata"], "boca": sal["boca"], "estado_lugar": e,
             "umbrales": {"plata": CFG["sudestada_kmh"], "boca": CFG["sudestada_boca_kmh"]},
-            "estado": max(e.values(), key=orden.index)}
+            "horas": CFG["sudestada_horas"], "estado": max(e.values(), key=orden.index)}
 
 
 def lluvia_estaciones(datos):
