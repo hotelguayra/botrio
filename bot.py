@@ -113,6 +113,50 @@ NIVELES_PNA = {"concordia": (11.0, 12.5), "concepcion": (5.3, 6.3), "ciudad": (3
 SERIES_INA = {"concordia": 79, "concepcion": 81, "boca": 84}
 
 
+URL_NIV = "https://www.saltogrande.org/docs/hidrologia/CaudalesNiveles.pdf"
+SERIE_AUTO = 32926                                   # medidor automático de Concepción (INA): a 12 cm o menos de Prefectura
+
+
+def niveles_salto_grande():
+    """Alturas de las 7 h de los últimos 4 días en el reporte diario de Salto Grande, que sale también los feriados."""
+    t = texto_pdf(bajar(URL_NIV, binario=True), "-raw")
+    m = re.search(r"Niveles Hora 07:00 \(m\)\s+((?:\d\d/\d\d/\d{4}\s+){4})(.*)", t, re.S)
+    if not m:
+        raise ValueError("Salto Grande: reporte de niveles con otro formato")
+    fechas, sal = [datetime.strptime(f, "%d/%m/%Y").strftime("%Y-%m-%dT07:00") for f in m[1].split()], {}
+    for k, nombre in (("concordia", "Concordia"), ("stome", r"Santo Tom\S+"), ("libres", "Paso de los Libres")):
+        v = re.search(rf"^{nombre}((?: -?\d+\.\d+){{4}})\s*$", m[2], re.M)
+        if v:                                        # con menos de 4 valores no se sabe de qué día es cada uno
+            sal[k] = {f: float(x) for f, x in zip(fechas, v[1].split()) if -1 < float(x) < 30}
+    return sal
+
+
+def concepcion_automatica():
+    hoy = ahora().date()
+    q = urllib.parse.urlencode(dict(timestart=dia(hoy - timedelta(days=7)), timeend=dia(hoy + timedelta(days=1))))
+    filas = json.loads(bajar(f"https://alerta.ina.gob.ar/a5/obs/puntual/series/{SERIE_AUTO}/observaciones?{q}"))
+    return {"concepcion": {datetime.fromisoformat(f["timestart"].replace("Z", "+00:00")).astimezone(TZ).strftime("%Y-%m-%dT%H:%M"):
+                           float(f["valor"]) for f in filas if f.get("valor") is not None and -1 < float(f["valor"]) < 20}}
+
+
+def sumar_nuevas(sal):
+    """El INA copia a Prefectura una vez por día y se frena en los feriados: agrega las lecturas posteriores a la última suya."""
+    extra = {}
+    for nombre, f in (("INA, medidor automático", concepcion_automatica), ("Salto Grande", niveles_salto_grande),
+                      ("Prefectura Naval", lambda: json.loads((BASE / "lecturas_prefectura.json").read_text(encoding="utf8")))):
+        try:
+            for k, obs in f().items():
+                extra.setdefault(k, {}).update({t: (v, nombre) for t, v in obs.items()})
+        except Exception as e:                       # que falte una no tapa a las otras
+            print(f"[alturas: {nombre}] {type(e).__name__}: {e}", file=sys.stderr)
+    for k in sal.keys() & extra.keys():
+        ult = max((t for t, _ in sal[k]["obs"]), default="")
+        for t, (v, nombre) in sorted(extra[k].items()):
+            if ult < t <= ahora().isoformat():
+                sal[k]["obs"].append((t, v))
+                sal[k]["fuente"] = nombre
+
+
 def leer_alturas_ina():
     """Reemplazo de Prefectura, que no responde fuera de Argentina (p. ej. desde GitHub): una lectura por día del INA.
     El INA no tiene la ciudad al día: esa altura la aporta la Municipalidad en recolectar()."""
@@ -126,9 +170,11 @@ def leer_alturas_ina():
             if f.get("valor") is not None and -1 < float(f["valor"]) < 20:
                 t = datetime.fromisoformat(f["timestart"].replace("Z", "+00:00")).astimezone(TZ)
                 obs[t.strftime("%Y-%m-%dT%H:%M")] = float(f["valor"])
-        if not obs or ahora() - datetime.fromisoformat(max(obs)) > timedelta(hours=72):
-            raise ValueError(f"INA: sin alturas recientes de {k}")
         sal[k]["obs"] = sorted(obs.items())
+    sumar_nuevas(sal)
+    for k in ("concordia", "concepcion"):            # la Boca la cubre la Municipalidad
+        if not sal[k]["obs"] or ahora() - datetime.fromisoformat(sal[k]["obs"][-1][0]) > timedelta(hours=72):
+            raise ValueError(f"INA: sin alturas recientes de {k}")
     return sal
 
 
@@ -147,6 +193,7 @@ def leer_rio_arriba():
             sal[k] = {"nombre": nombre, "alerta": alerta, "obs": sorted(obs.items())}
     if "libres" not in sal:
         raise ValueError("INA: sin alturas de Paso de los Libres")
+    sumar_nuevas(sal)
     return sal
 
 
@@ -300,14 +347,14 @@ def leer_salto_grande():
     return r
 
 
-def texto_pdf(b):
+def texto_pdf(b, modo="-layout"):
     exe = shutil.which("pdftotext") or r"C:\Program Files\Git\mingw64\bin\pdftotext.exe"
     if not os.path.exists(exe):
         return ""
     with tempfile.TemporaryDirectory() as td:
         p = Path(td) / "r.pdf"
         p.write_bytes(b)
-        return subprocess.run([exe, "-layout", "-enc", "UTF-8", str(p), "-"], capture_output=True,
+        return subprocess.run([exe, modo, "-enc", "UTF-8", str(p), "-"], capture_output=True,
                               timeout=60).stdout.decode("utf8", "replace").replace("\r", "")
 
 
