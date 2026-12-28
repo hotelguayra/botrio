@@ -141,12 +141,13 @@ def concepcion_automatica():
 
 def sumar_nuevas(sal):
     """El INA copia a Prefectura una vez por día y se frena en los feriados: agrega las lecturas posteriores a la última suya."""
-    extra = {}
+    extra, propias = {}, {}
     for nombre, f in (("INA, medidor automático", concepcion_automatica), ("Salto Grande", niveles_salto_grande),
                       ("Prefectura Naval", lambda: json.loads((BASE / "lecturas_prefectura.json").read_text(encoding="utf8")))):
         try:
             for k, obs in f().items():
                 extra.setdefault(k, {}).update({t: (v, nombre) for t, v in obs.items()})
+                propias[k, nombre] = sorted(obs.items())
         except Exception as e:                       # que falte una no tapa a las otras
             print(f"[alturas: {nombre}] {type(e).__name__}: {e}", file=sys.stderr)
     for k in sal.keys() & extra.keys():
@@ -155,6 +156,8 @@ def sumar_nuevas(sal):
             if ult < t <= ahora().isoformat():
                 sal[k]["obs"].append((t, v))
                 sal[k]["fuente"] = nombre
+        if sal[k].get("fuente"):                     # para el cambio en 24 y 48 h del panel: todo del mismo medidor. No entra en la predicción
+            sal[k]["mismo_medidor"] = propias[k, sal[k]["fuente"]]
 
 
 def leer_alturas_ina():
@@ -1252,7 +1255,9 @@ def main():
         for x in pna.values():
             desde = (ahora() - timedelta(days=10)).strftime("%Y-%m-%dT%H:%M")
             x.pop("modelo", None)
-            x.update(v24=variacion(x["obs"], 24), v48=variacion(x["obs"], 48),
+            mismo = x.pop("mismo_medidor", None) or []
+            serie = mismo if mismo and tuple(mismo[-1]) == tuple(x["obs"][-1]) else x["obs"]
+            x.update(v24=variacion(serie, 24), v48=variacion(serie, 48),
                      obs=[o for o in x["obs"] if o[0] >= desde] or x["obs"][-1:])
     pron = datos["pronostico"]
     panel = {"generado": ahora().isoformat(timespec="minutes"), "alerta": alerta, "alturas": pna, "historia": his, "pred": pred,
