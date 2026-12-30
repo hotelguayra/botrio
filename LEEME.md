@@ -1,7 +1,8 @@
 # Bot de crecidas: Gualeguaychú y Boca
 
 - **Ver el panel:** https://hotelguayra.github.io/botrio/ (o doble clic en `Abrir panel.bat`). Se recarga solo cada 15 minutos.
-- **Automático:** corre en GitHub Actions cada hora, aunque la PC esté apagada. El historial está en la rama `datos`.
+- **Automático:** corre en GitHub Actions cada 15 minutos (lo dispara la tarea "Panel botrio" de cron-job.org), aunque la PC esté apagada.
+  Los pronósticos de Open-Meteo se reusan hasta 50 minutos (`REUSAR` en `bot.py`) para no pasar su límite diario. El historial está en la rama `datos`.
 - **Actualizar ahora:** en GitHub, Actions > Panel de crecidas > Run workflow.
 - **Tarea de Windows:** desactivada el 22/12/2026. Para volver a usar la PC: `Enable-ScheduledTask "Bot Rio Gualeguaychu"`.
   Prefectura no responde fuera de Argentina: ahí las alturas de Concordia, Concepción y la Boca salen del INA (una por día)

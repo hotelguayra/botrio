@@ -41,7 +41,7 @@ ESTACIONES = [  # nombre en la red de Hidráulica, nombre a mostrar, lat, lon
 URL_PNA = "https://contenidosweb.prefecturanaval.gob.ar/alturas/"
 URL_MUNI = "https://gualeguaychu.gov.ar/alturadelrio"
 URL_DGH = "https://www.hidraulica.gob.ar/redPluviometrica.php"
-URL_METAR = "https://aviationweather.gov/api/data/metar?ids=SAAG&format=json&hours=30"
+URL_METAR = "https://aviationweather.gov/api/data/metar?ids={}&format=json&hours=30"
 URL_SG = "https://www.saltogrande.org/datos_horarios.php"
 URL_COM = "https://www.saltogrande.org/docs/hidrologia/Comunicado.pdf"
 URL_SMN = "https://ssl.smn.gob.ar/CAP/AR.php"
@@ -137,6 +137,15 @@ def concepcion_automatica():
     filas = json.loads(bajar(f"https://alerta.ina.gob.ar/a5/obs/puntual/series/{SERIE_AUTO}/observaciones?{q}"))
     return {"concepcion": {datetime.fromisoformat(f["timestart"].replace("Z", "+00:00")).astimezone(TZ).strftime("%Y-%m-%dT%H:%M"):
                            float(f["valor"]) for f in filas if f.get("valor") is not None and -1 < float(f["valor"]) < 20}}
+
+
+def leer_concepcion_hora():
+    """Medidor automático de Concepción, hora por hora. Para el gráfico, sin mezclarlo con Prefectura. No cambia lo que
+    usa la predicción: Prefectura (vía INA) y, después de su última lectura, este medidor (sumar_nuevas)."""
+    obs = filtrar_saltos("concepcion", sorted(concepcion_automatica()["concepcion"].items()))[0]
+    if not obs:
+        raise ValueError("INA: medidor automático de Concepción sin lecturas")
+    return obs
 
 
 def sumar_nuevas(sal):
@@ -315,10 +324,10 @@ def leer_pronostico():
     return sal
 
 
-def leer_viento_obs():
-    """Viento medido en el aeropuerto de Gualeguaychú (SAAG), en km/h. De noche no siempre informa."""
+def leer_viento_obs(aeropuerto="SAAG"):
+    """Viento medido en un aeropuerto (SAAG: Gualeguaychú), en km/h. De noche no siempre informa."""
     sal = {}
-    for x in json.loads(bajar(URL_METAR)):
+    for x in json.loads(bajar(URL_METAR.format(aeropuerto))):
         v, d, r = x.get("wspd"), x.get("wdir"), x.get("wgst")
         if not isinstance(v, (int, float)) or not 0 <= v < 120:
             continue
@@ -328,6 +337,11 @@ def leer_viento_obs():
     if not sal:
         raise ValueError("sin viento medido")
     return [sal[t] for t in sorted(sal)]
+
+
+def leer_viento_plata():
+    """Viento medido en Montevideo (Carrasco), sobre el Río de la Plata. Solo se muestra: no entra en la predicción."""
+    return leer_viento_obs("SUMU")
 
 
 def leer_glofas():
@@ -568,7 +582,26 @@ FUENTES = {"municipio": ("Municipalidad de Gualeguaychú: altura del río (ciuda
            "viento_region": ("Open-Meteo: viento en la región", leer_viento_region, 18, "https://open-meteo.com/"),
            "viento_obs": ("Aeropuerto de Gualeguaychú: viento medido", leer_viento_obs, 12,
                           "https://aviationweather.gov/data/metar/?ids=SAAG"),
+           "viento_plata": ("Aeropuerto de Montevideo: viento medido", leer_viento_plata, 12,
+                            "https://aviationweather.gov/data/metar/?ids=SUMU"),
+           "concepcion_hora": ("INA: medidor automático de Concepción", leer_concepcion_hora, 24, "https://alerta.ina.gob.ar/pub/mapa"),
            "suelo": ("Open-Meteo: humedad del suelo (ERA5 y ECMWF)", leer_suelo, 48, "https://open-meteo.com/")}
+# Open-Meteo admite 10.000 consultas por día y cada punto cuenta como una (unas 90 por corrida). Sus modelos salen cada
+# 6 h: con el bot cada 15 minutos, se reusa la copia del mismo día si tiene menos de estos minutos.
+REUSAR_MIN = 50
+REUSAR = ("pronostico", "glofas", "viento_region", "suelo")
+
+
+def copia_reciente(k, arch):
+    """(valor, hora) de la copia guardada, si todavía sirve; si no, None."""
+    if k not in REUSAR or not arch.exists():
+        return None
+    try:
+        c = json.loads(arch.read_text(encoding="utf8"))
+        t = datetime.fromisoformat(c["t"])
+        return (c["v"], t) if t.date() == ahora().date() and timedelta(0) <= ahora() - t < timedelta(minutes=REUSAR_MIN) else None
+    except (ValueError, KeyError, TypeError):
+        return None
 
 
 # Mayor cambio creíble (m) entre lecturas separadas 12 a 24 h, según el historial desde 2000. Concordia y Santo Tomé
@@ -641,9 +674,12 @@ def recolectar():
     for k, (nombre, f, max_h, url) in FUENTES.items():
         arch = CACHE / f"{k}.json"
         try:
-            v = f()
-            arch.write_text(json.dumps({"t": ahora().isoformat(), "v": v}), encoding="utf8")
-            datos[k], est, t = v, "ok", ahora()
+            if copia := copia_reciente(k, arch):
+                datos[k], est, t = copia[0], "ok", copia[1]
+            else:
+                v = f()
+                arch.write_text(json.dumps({"t": ahora().isoformat(), "v": v}), encoding="utf8")
+                datos[k], est, t = v, "ok", ahora()
         except Exception as e:
             print(f"[{k}] {type(e).__name__}: {e}", file=sys.stderr)
             datos[k], est, t = None, "sin datos", None
@@ -1267,7 +1303,8 @@ def main():
              "nuevo_modelo": next((x for x in avisos_mod if x["tipo"] in ("mejora", "modelo") and x["t"] >= (ahora() - timedelta(days=3)).isoformat()), None), "suelo": resumen_suelo(datos, pred),
              "tiempos": {"tramos": SUELO["tiempos"], "medidos": medidos}, "umbrales": CFG["umbrales"],
              "uruguay": {"geo": GEO_URUGUAY, "lluvia": datos["lluvia_uruguay"]},
-             "viento_region": datos["viento_region"], "viento_obs": datos["viento_obs"], "viento_hora": viento_horario(pron),
+             "viento_region": datos["viento_region"], "viento_obs": datos["viento_obs"], "viento_plata": datos["viento_plata"],
+             "concepcion_hora": datos["concepcion_hora"], "viento_hora": viento_horario(pron),
              "rios": json.loads((BASE / "modelo" / "rios.json").read_text())}
     js = json.dumps(panel, ensure_ascii=False).replace("<", "\\u003c")
     tmp = BASE / "panel.tmp"
